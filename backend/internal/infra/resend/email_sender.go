@@ -5,6 +5,8 @@ import (
 	"embed"
 	"fmt"
 	"html"
+	"net/mail"
+	"slices"
 	"strings"
 
 	"github.com/hiromichi-5/forma/backend/internal/repository"
@@ -30,24 +32,56 @@ func NewEmailSender(apiKey, from, replyTo string) *EmailSender {
 	}
 }
 
-func (s *EmailSender) SendEmail(ctx context.Context, input repository.SendEmailInput) error {
+func (s *EmailSender) SendEmail(
+	ctx context.Context,
+	input repository.SendEmailInput,
+) (repository.SendEmailResult, error) {
 	subject, html, text, err := renderTemplate(input.TemplateName, input.TemplateData)
 	if err != nil {
-		return err
+		return repository.SendEmailResult{}, err
+	}
+
+	replyTo := input.ReplyTo
+	if replyTo == "" {
+		replyTo = s.replyTo
 	}
 
 	// Resend の Send が返すエラーはすべてインフラ側の問題であり、
 	// usecase が分岐してビジネスエラーに変換するケースがないため、
 	// repository エラーへの変換は行わずそのまま返す。
-	_, err = s.client.Emails.SendWithContext(ctx, &resendsdk.SendEmailRequest{
-		From:    s.from,
+	resp, err := s.client.Emails.SendWithOptions(ctx, &resendsdk.SendEmailRequest{
+		From:    s.fromHeader(input.FromName),
 		To:      input.To,
-		ReplyTo: s.replyTo,
+		ReplyTo: replyTo,
 		Subject: subject,
 		Html:    html,
 		Text:    text,
-	})
-	return err
+		Headers: input.Headers,
+		Tags:    toTags(input.Tags),
+	}, &resendsdk.SendEmailOptions{IdempotencyKey: input.IdempotencyKey})
+	if err != nil {
+		return repository.SendEmailResult{}, err
+	}
+	return repository.SendEmailResult{ProviderEmailID: resp.Id}, nil
+}
+
+func (s *EmailSender) fromHeader(name string) string {
+	if name == "" {
+		return s.from
+	}
+	return (&mail.Address{Name: name, Address: s.from}).String()
+}
+
+func toTags(tags map[string]string) []resendsdk.Tag {
+	if len(tags) == 0 {
+		return nil
+	}
+	result := make([]resendsdk.Tag, 0, len(tags))
+	for name, value := range tags {
+		result = append(result, resendsdk.Tag{Name: name, Value: value})
+	}
+	slices.SortFunc(result, func(a, b resendsdk.Tag) int { return strings.Compare(a.Name, b.Name) })
+	return result
 }
 
 // ローカルのテンプレートファイルを使用してメール内容を生成する。AmazonSESを使っていた際にテンプレート機能を利用する手間のほうが大きかったため。Resendでも当面はこの方法で運用する。

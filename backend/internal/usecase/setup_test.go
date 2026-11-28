@@ -153,12 +153,15 @@ type mockEmailSender struct {
 	sent          []repository.SendEmailInput
 }
 
-func (m *mockEmailSender) SendEmail(ctx context.Context, input repository.SendEmailInput) error {
+func (m *mockEmailSender) SendEmail(
+	ctx context.Context,
+	input repository.SendEmailInput,
+) (repository.SendEmailResult, error) {
 	m.sent = append(m.sent, input)
 	if m.sendEmailFunc != nil {
-		return m.sendEmailFunc(ctx, input)
+		return repository.SendEmailResult{}, m.sendEmailFunc(ctx, input)
 	}
-	return nil
+	return repository.SendEmailResult{}, nil
 }
 
 func (m *mockEmailSender) lastToken(t *testing.T) string {

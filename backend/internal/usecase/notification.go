@@ -244,7 +244,7 @@ func (uc *NotificationUseCase) sendAndRecord(
 		return entity.TicketNotification{}, err
 	}
 
-	if err := uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
+	if _, err := uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
 		To:           []string{*ticket.RespondentEmail},
 		TemplateName: template,
 		TemplateData: data,

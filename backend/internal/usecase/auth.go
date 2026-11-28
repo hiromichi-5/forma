@@ -331,7 +331,7 @@ func (uc *AuthUseCase) RequestPasswordReset(ctx context.Context, email string) e
 	}
 
 	resetURL := uc.frontendBaseURL + "/password-reset/confirm?token=" + tokenStr
-	if err := uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
+	if _, err := uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
 		To:           []string{email},
 		TemplateName: repository.TemplatePasswordReset,
 		TemplateData: map[string]string{"reset_url": resetURL},
@@ -393,11 +393,12 @@ func (uc *AuthUseCase) ConfirmPasswordReset(ctx context.Context, token, newPassw
 
 func (uc *AuthUseCase) sendEmailVerification(ctx context.Context, email, token string) error {
 	verifyURL := uc.frontendBaseURL + "/verify-email?token=" + token
-	return uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
+	_, err := uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
 		To:           []string{email},
 		TemplateName: repository.TemplateEmailVerification,
 		TemplateData: map[string]string{"verify_url": verifyURL},
 	})
+	return err
 }
 
 func (uc *AuthUseCase) updateUnverifiedUserTx(

@@ -22,12 +22,12 @@ type recordingEmailSender struct {
 func (r *recordingEmailSender) SendEmail(
 	_ context.Context,
 	input repository.SendEmailInput,
-) error {
+) (repository.SendEmailResult, error) {
 	if r.err != nil {
-		return r.err
+		return repository.SendEmailResult{}, r.err
 	}
 	r.sent = append(r.sent, input)
-	return nil
+	return repository.SendEmailResult{}, nil
 }
 
 func setNotificationMode(

@@ -79,7 +79,7 @@ func (uc *InviteUseCase) CreateInvite(
 	}
 
 	acceptURL := uc.frontendBaseURL + "/invites/" + invite.ID.String() + "/accept"
-	if err := uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
+	if _, err := uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
 		To:           []string{invite.Email},
 		TemplateName: repository.TemplateInvite,
 		TemplateData: map[string]string{

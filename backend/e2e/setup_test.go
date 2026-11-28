@@ -61,14 +61,17 @@ type MockEmailSender struct {
 	last *repository.SendEmailInput
 }
 
-func (m *MockEmailSender) SendEmail(ctx context.Context, input repository.SendEmailInput) error {
+func (m *MockEmailSender) SendEmail(
+	ctx context.Context,
+	input repository.SendEmailInput,
+) (repository.SendEmailResult, error) {
 	m.mu.Lock()
 	m.last = &input
 	m.mu.Unlock()
 	if m.SendEmailFunc != nil {
-		return m.SendEmailFunc(ctx, input)
+		return repository.SendEmailResult{}, m.SendEmailFunc(ctx, input)
 	}
-	return nil
+	return repository.SendEmailResult{}, nil
 }
 
 func (m *MockEmailSender) LastToken(t *testing.T) string {
