@@ -11,7 +11,7 @@ import {
   DemoNotificationsDialog,
   DemoStatusesDialog,
 } from "@/components/welcome/demo-settings-dialogs"
-import { DemoMemo, UpcomingBadge } from "@/components/welcome/demo-upcoming-panels"
+import { DemoMemo } from "@/components/welcome/demo-upcoming-panels"
 import { useSignupPrompt } from "@/hooks/use-signup-prompt"
 import { DEMO_VIEWER } from "@/components/welcome/demo-data"
 import { sortStatuses } from "@/lib/ticket-display"
@@ -193,12 +193,8 @@ export function DemoFormSection({ workspace, formId, onSynced }: DemoFormSection
           chat={{
             messages: chatMessages,
             onSend: (text) => handleSendChat(selectedResponse.id, text),
-            footnote: (
-              <span className="flex items-center gap-2">
-                <UpcomingBadge />
-                回答者へメールで届く仕組みは今後追加予定です
-              </span>
-            ),
+            footnote:
+              "実際の画面では、回答者へメールで届き、返信もここに表示されます。デモでは送信されません",
           }}
           memo={
             <DemoMemo
