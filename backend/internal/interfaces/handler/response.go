@@ -455,6 +455,10 @@ func toTicketMessageResp(m entity.TicketMessage) ticketMessageResp {
 	for i, a := range m.Attachments {
 		attachments[i] = messageAttachmentResp(a)
 	}
+	body, quoted := m.BodyText, (*string)(nil)
+	if m.Direction == entity.MessageDirectionInbound {
+		body, quoted = usecase.SplitQuotedReply(m.BodyText)
+	}
 	return ticketMessageResp{
 		ID:             m.ID.String(),
 		TicketID:       m.TicketID.String(),
@@ -462,7 +466,8 @@ func toTicketMessageResp(m entity.TicketMessage) ticketMessageResp {
 		Status:         string(m.Status),
 		SenderName:     m.SenderName,
 		FromAddress:    m.FromAddress,
-		Body:           m.BodyText,
+		Body:           body,
+		QuotedBody:     quoted,
 		IsAutoReply:    m.IsAutoReply,
 		SenderMismatch: m.SenderMismatch,
 		Attachments:    attachments,

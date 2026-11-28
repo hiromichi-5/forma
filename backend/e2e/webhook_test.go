@@ -151,7 +151,7 @@ func TestWebhookScenario(t *testing.T) {
 			From:    "respondent@example.com",
 			To:      []string{"reply+" + token + "@reply.example.com"},
 			Subject: "Re: 【問い合わせ】ご回答について",
-			Text:    "承知しました。",
+			Text:    "承知しました。\n\nOn Fri, Nov 27, 2026 at 10:15 AM Form wrote:\n> ご回答ありがとうございます。\n",
 			Headers: map[string]string{"from": "山田太郎 <respondent@example.com>"},
 		})
 
@@ -170,6 +170,10 @@ func TestWebhookScenario(t *testing.T) {
 		assert.Equal(t, "inbound", body.Messages[1]["direction"])
 		assert.Equal(t, "山田太郎", body.Messages[1]["sender_name"])
 		assert.Equal(t, "承知しました。", body.Messages[1]["body"])
+		assert.Equal(t,
+			"On Fri, Nov 27, 2026 at 10:15 AM Form wrote:\n> ご回答ありがとうございます。",
+			body.Messages[1]["quoted_body"])
+		assert.Nil(t, body.Messages[0]["quoted_body"])
 
 		resp = get(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID))
 		var ticket map[string]any
