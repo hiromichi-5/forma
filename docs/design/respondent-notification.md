@@ -215,6 +215,12 @@ GET /v1/forms/:form_id/notification-settings
 
 回答者向けの確認リンクは含めないため、`accept_url` に相当する変数は持たない。
 
+### 返信先
+
+通知メールの `Reply-To` は、チケットごとの返信用アドレス `reply+<トークン>@<受信用ドメイン>` にする。回答者が通知に返信すると、その返信はチケットのタイムラインに取り込まれる。仕組みは `docs/design/respondent-chat.md` を参照。
+
+そのため、テンプレートの末尾には「このメールに返信すると、<フォーム名> の担当者に届きます。」と書く。通知メールそのものは `ticket_messages` に保存しない。
+
 ### API
 
 新規に3つのエンドポイントを追加し、既存の `PATCH`/`GET /v1/tickets/:ticket_id` のレスポンスを拡張する。詳細は `docs/api/notification.md` および `docs/api/ticket.md` を参照。

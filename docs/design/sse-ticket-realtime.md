@@ -2,7 +2,7 @@
 
 ## 目的
 
-チケットの変更（ステータス・担当者・優先度）を、同じフォームを閲覧している他のユーザーへリアルタイムに反映する。
+チケットの変更（ステータス・担当者・優先度）と、回答者とのメッセージの送受信を、同じフォームを閲覧している他のユーザーへリアルタイムに反映する。メッセージの設計は `docs/design/respondent-chat.md` を参照。
 Server-Sent Events（SSE）を使ってサーバーからクライアントへ変更イベントをプッシュし、手動リロードを不要にする。
 
 ### Non Goals
@@ -46,14 +46,23 @@ SSE クライアントはイベントを受け取るとチケット一覧のキ�
 ```go
 // backend/internal/usecase/event.go
 
+type EventType string
+
+const (
+    EventTicketUpdated  EventType = "ticket_updated"
+    EventMessageCreated EventType = "message_created"
+    EventMessageUpdated EventType = "message_updated"
+)
+
 type TicketEvent struct {
-    FormID   uuid.UUID
-    TicketID uuid.UUID
+    Type      EventType
+    FormID    uuid.UUID
+    TicketID  uuid.UUID
+    MessageID uuid.UUID // メッセージのイベントでだけ設定する
 }
 
 type EventPublisher interface {
-    PublishTicketUpdated(ctx context.Context, event TicketEvent) error
-    Subscribe(formID uuid.UUID) (ch <-chan TicketEvent, unsubscribe func())
+    Publish(ctx context.Context, event TicketEvent) error
 }
 ```
 
@@ -80,7 +89,9 @@ GET /v1/forms/:form_id/stream
 
 | event 名 | トリガー | data の内容 |
 |---------|---------|------------|
-| `ticket_updated` | PATCH /v1/tickets/:id | `TicketDetailResp`（既存レスポンスと同形） |
+| `ticket_updated` | PATCH /v1/tickets/:id、メッセージの送受信による `awaiting_reply` の変化 | `TicketDetailResp`（既存レスポンスと同形） |
+| `message_created` | メッセージの送信、受信 | `ticket_id`、`form_id`、メッセージ |
+| `message_updated` | 送信メッセージの状態の変化、再送 | `ticket_id`、`form_id`、メッセージ |
 | `ping` | 30 秒ごと | `{}` |
 
 `ticket_updated` のペイロード:
@@ -95,7 +106,19 @@ GET /v1/forms/:form_id/stream
 }
 ```
 
-TicketEvent は ID のみ持ち、SSE ハンドラが `ticketUC.GetTicket()` でフル DTO を取得して送信する。
+`message_created` と `message_updated` のペイロード:
+
+```jsonc
+{
+  "ticket_id": "uuid",
+  "form_id": "uuid",
+  "message": {
+    // GET /v1/tickets/:ticket_id/messages の要素と同形
+  }
+}
+```
+
+TicketEvent は ID のみ持ち、SSE ハンドラが `ticketUC.GetTicket()` または `messageUC.GetMessage()` でフル DTO を取得して送信する。
 これにより `TicketDetail`（usecase 型）を infra 層のイベント構造体に乗せるレイヤー逆転を避ける。
 
 ### シーケンス
@@ -155,7 +178,7 @@ func (h *MemoryHub) Subscribe(formID uuid.UUID) (<-chan TicketEvent, func()) {
     return ch, unsubscribe
 }
 
-func (h *MemoryHub) PublishTicketUpdated(_ context.Context, event TicketEvent) error {
+func (h *MemoryHub) Publish(_ context.Context, event TicketEvent) error {
     h.mu.RLock()
     defer h.mu.RUnlock()
     for _, ch := range h.subs[event.FormID] {
