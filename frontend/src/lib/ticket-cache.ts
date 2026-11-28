@@ -85,10 +85,12 @@ export function findCachedTicket(
 /**
  * チケットの更新（自分の操作でも SSE で届いた他人の操作でも）を、関係するキャッシュすべてに反映する。
  * 一覧を取り直すとスクロール位置や読み込み済みのページが失われるため、手元で差し替える。
+ * 手元より古い version は、遅れて届いた更新なので反映しない。
  */
 export function applyTicketUpdate(queryClient: QueryClient, ticket: TicketDetail) {
   const formId = ticket.form_id
   const previous = findCachedTicket(queryClient, formId, ticket.id)
+  if (previous && previous.version > ticket.version) return
 
   for (const [key, data] of queryClient.getQueriesData<TicketPages>({
     queryKey: queryKeys.ticketLists(formId),
