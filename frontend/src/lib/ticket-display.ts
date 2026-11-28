@@ -42,3 +42,9 @@ export const hexToRgba = (hex: string | null | undefined, alpha: number): string
 /** ステータスを表示順に並べ替える。 */
 export const sortStatuses = (statuses: FormStatus[]): FormStatus[] =>
   [...statuses].sort((a, b) => a.display_order - b.display_order)
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}

@@ -3,7 +3,7 @@ import { toast } from "sonner"
 import { FormManagementHeader } from "@/components/form-management-header"
 import { ResponseTableView } from "@/components/response-table-view"
 import { ResponseKanbanView } from "@/components/response-kanban-view"
-import { ResponseDetail, type ResponseChatMessage } from "@/components/response-detail"
+import { ResponseDetail } from "@/components/response-detail"
 import { Annotation } from "@/components/welcome/annotation"
 import type { DemoWorkspace } from "@/components/welcome/demo-workspace"
 import {
@@ -15,7 +15,7 @@ import { DemoMemo, UpcomingBadge } from "@/components/welcome/demo-upcoming-pane
 import { useSignupPrompt } from "@/hooks/use-signup-prompt"
 import { DEMO_VIEWER } from "@/components/welcome/demo-data"
 import { sortStatuses } from "@/lib/ticket-display"
-import type { NotificationType, TicketSummary } from "@/types"
+import type { NotificationType, TicketMessage, TicketSummary } from "@/types"
 
 type DemoFormSectionProps = {
   workspace: DemoWorkspace
@@ -36,7 +36,7 @@ export function DemoFormSection({ workspace, formId, onSynced }: DemoFormSection
   const [isSyncing, setIsSyncing] = useState(false)
   const [selectedResponse, setSelectedResponse] = useState<TicketSummary | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
-  const [chatMessages, setChatMessages] = useState<ResponseChatMessage[]>([])
+  const [chatMessages, setChatMessages] = useState<TicketMessage[]>([])
   const [openSetting, setOpenSetting] = useState<"statuses" | "members" | "notifications" | null>(
     null,
   )
@@ -89,6 +89,7 @@ export function DemoFormSection({ workspace, formId, onSynced }: DemoFormSection
 
   const handleSendChat = (ticketId: string, text: string) => {
     setChatMessages(workspace.sendMessage(formId, ticketId, text))
+    return true
   }
 
   const actions = {

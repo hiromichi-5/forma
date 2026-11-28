@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { notificationLabel, useTicketActions } from "@/hooks/use-ticket-actions"
+import { useTicketMessages } from "@/hooks/use-ticket-messages"
 import { useTicketStream } from "@/hooks/use-ticket-stream"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useAuth } from "@/hooks/use-auth"
@@ -78,6 +79,7 @@ export default function FormManagementPage() {
   } = useTicketActions(formId ?? "")
   const { user } = useAuth()
   const [selectedResponse, setSelectedResponse] = useState<TicketSummary | null>(null)
+  const ticketMessages = useTicketMessages(selectedResponse?.id ?? null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
   const [isMembersOpen, setIsMembersOpen] = useState(false)
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
@@ -254,6 +256,14 @@ export default function FormManagementPage() {
           onAssignChange={assignResponse}
           onPriorityChange={updatePriority}
           onSendNotification={sendNotification}
+          chat={{
+            messages: ticketMessages.messages,
+            loadFailed: Boolean(ticketMessages.error),
+            onSend: ticketMessages.send,
+            isSending: ticketMessages.isSending,
+            onResend: (messageId) => void ticketMessages.resend(messageId),
+            resendingId: ticketMessages.resendingId,
+          }}
           memo={
             formId && (
               <TicketMemo

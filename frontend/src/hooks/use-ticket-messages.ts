@@ -21,18 +21,19 @@ const ERROR_MESSAGES: ApiErrorMessageMap = {
  * 回答者とのメッセージの取得、送信、再送。
  * 他のメンバーの送信や受信、配信状態の変化は useTicketStream が同じキャッシュに反映する。
  */
-export function useTicketMessages(ticketId: string) {
+export function useTicketMessages(ticketId: string | null) {
   const queryClient = useQueryClient()
   const {
     data: messages = EMPTY_MESSAGES,
     isPending,
     error,
-  } = useQuery(ticketQueries.messages(ticketId))
+  } = useQuery({ ...ticketQueries.messages(ticketId ?? ""), enabled: Boolean(ticketId) })
   const [isSending, setIsSending] = useState(false)
   const [resendingId, setResendingId] = useState<string | null>(null)
 
   /** 送信できたら true を返す。Resend への送信に失敗したメッセージも、再送できる形で保存されるため true になる。 */
   const send = async (body: string): Promise<boolean> => {
+    if (!ticketId) return false
     setIsSending(true)
     try {
       const message = await apiClient.sendTicketMessage(ticketId, { body })
@@ -47,6 +48,7 @@ export function useTicketMessages(ticketId: string) {
   }
 
   const resend = async (messageId: string) => {
+    if (!ticketId) return
     setResendingId(messageId)
     try {
       applyTicketMessage(queryClient, await apiClient.resendTicketMessage(ticketId, messageId))

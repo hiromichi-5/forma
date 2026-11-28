@@ -2,7 +2,6 @@ import { QueryClient, type InfiniteData } from "@tanstack/react-query"
 import { queryKeys, type TicketListFilter } from "@/queries/keys"
 import { compareTickets, matchesFilter } from "@/lib/ticket-cache"
 import { respondentEmailLabel } from "@/lib/ticket-display"
-import type { ResponseChatMessage } from "@/components/response-detail"
 import {
   DEMO_FORMS,
   DEMO_MEMBERS,
@@ -21,6 +20,7 @@ import type {
   NotificationType,
   TicketDetail,
   TicketHistory,
+  TicketMessage,
   TicketPriority,
 } from "@/types"
 
@@ -44,7 +44,7 @@ type DemoFormState = {
   tickets: TicketDetail[]
   incoming: DemoTicketSeed[]
   histories: Map<string, TicketHistory[]>
-  chats: Map<string, ResponseChatMessage[]>
+  chats: Map<string, TicketMessage[]>
   memos: Map<string, string>
 }
 
@@ -96,17 +96,23 @@ export function createDemoWorkspace(queryClient: QueryClient, now: Date = new Da
         by: DEMO_MEMBERS[change.by],
       })
     }
-    state.chats.set(
-      id,
-      (seed.messages ?? []).map((message, index) => ({
-        id: `${id}-message-${index + 1}`,
-        from: message.by === "respondent" ? "respondent" : "staff",
-        authorName:
-          message.by === "respondent" ? respondentName : DEMO_MEMBERS[message.by].display_name,
-        text: message.text,
-        sentAt: ago(message.minutesAgo).toISOString(),
-      })),
+    const messages = (seed.messages ?? []).map((message, index) =>
+      message.by === "respondent"
+        ? demoMessage(id, index, {
+            direction: "inbound",
+            status: "received",
+            sender_name: respondentName,
+            from_address: seed.email ?? "",
+            body: message.text,
+            created_at: ago(message.minutesAgo).toISOString(),
+          })
+        : demoMessage(id, index, {
+            sender_name: DEMO_MEMBERS[message.by].display_name,
+            body: message.text,
+            created_at: ago(message.minutesAgo).toISOString(),
+          }),
     )
+    state.chats.set(id, messages)
     if (seed.memo) state.memos.set(id, seed.memo)
 
     return {
@@ -127,7 +133,7 @@ export function createDemoWorkspace(queryClient: QueryClient, now: Date = new Da
       updated_at: submittedAt,
       version: 1,
       memo: seed.memo ?? "",
-      awaiting_reply: false,
+      awaiting_reply: messages.at(-1)?.direction === "inbound",
       answers: state.seed.questions.map((question, index) => ({
         question_id: question.question_id,
         question_title: question.title,
@@ -330,24 +336,29 @@ export function createDemoWorkspace(queryClient: QueryClient, now: Date = new Da
       return arrived.length
     },
 
-    chat(formId: string, ticketId: string): ResponseChatMessage[] {
+    chat(formId: string, ticketId: string): TicketMessage[] {
       return stateOf(formId).chats.get(ticketId) ?? []
     },
 
-    sendMessage(formId: string, ticketId: string, text: string): ResponseChatMessage[] {
+    sendMessage(formId: string, ticketId: string, text: string): TicketMessage[] {
       const state = stateOf(formId)
       const messages = state.chats.get(ticketId) ?? []
-      const next: ResponseChatMessage[] = [
+      const next = [
         ...messages,
-        {
-          id: `${ticketId}-message-${messages.length + 1}`,
-          from: "staff",
-          authorName: DEMO_VIEWER.display_name,
-          text,
-          sentAt: new Date().toISOString(),
-        },
+        demoMessage(ticketId, messages.length, {
+          sender_name: DEMO_VIEWER.display_name,
+          body: text,
+          created_at: new Date().toISOString(),
+        }),
       ]
       state.chats.set(ticketId, next)
+
+      const index = state.tickets.findIndex((t) => t.id === ticketId)
+      if (index !== -1 && state.tickets[index].awaiting_reply) {
+        state.tickets[index] = { ...state.tickets[index], awaiting_reply: false }
+        writeTicket(state, state.tickets[index])
+        refresh(state)
+      }
       return next
     },
 
@@ -373,5 +384,26 @@ export function createDemoWorkspace(queryClient: QueryClient, now: Date = new Da
       }
       writeTicket(state, state.tickets[index])
     },
+  }
+}
+
+/** デモのメッセージ。指定しない項目は、担当者が送って相手に届いたメッセージの値にする。 */
+function demoMessage(
+  ticketId: string,
+  index: number,
+  fields: Pick<TicketMessage, "sender_name" | "body" | "created_at"> & Partial<TicketMessage>,
+): TicketMessage {
+  return {
+    id: `${ticketId}-message-${index + 1}`,
+    ticket_id: ticketId,
+    direction: "outbound",
+    status: "delivered",
+    from_address: "no-reply@forma.example.com",
+    quoted_body: null,
+    is_auto_reply: false,
+    sender_mismatch: false,
+    attachments: [],
+    failure_reason: null,
+    ...fields,
   }
 }
