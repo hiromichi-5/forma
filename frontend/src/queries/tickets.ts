@@ -38,4 +38,10 @@ export const ticketQueries = {
       queryFn: () => apiClient.getTicketHistories(ticketId),
       select: (res) => res.histories,
     }),
+  messages: (ticketId: string) =>
+    queryOptions({
+      queryKey: queryKeys.ticketMessages(ticketId),
+      queryFn: () => apiClient.getTicketMessages(ticketId),
+      select: (res) => res.messages,
+    }),
 }

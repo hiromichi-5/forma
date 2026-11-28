@@ -1,9 +1,9 @@
 import { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
-import { applyTicketUpdate, placeTicket } from "@/lib/ticket-cache"
+import { applyTicketMessage, applyTicketUpdate, placeTicket } from "@/lib/ticket-cache"
 import { queryKeys } from "@/queries/keys"
-import { ticketDetail, ticketSummary } from "@/test/factories"
-import type { ListTicketsResponse, TicketSummary } from "@/types"
+import { ticketDetail, ticketMessage, ticketSummary } from "@/test/factories"
+import type { ListTicketMessagesResponse, ListTicketsResponse, TicketSummary } from "@/types"
 
 const at = (day: number, overrides: Partial<TicketSummary> = {}) =>
   ticketSummary({ submitted_at: `2026-10-${String(day).padStart(2, "0")}T00:00:00Z`, ...overrides })
@@ -89,5 +89,42 @@ describe("applyTicketUpdate", () => {
     applyTicketUpdate(client, next)
 
     expect(client.getQueryData(queryKeys.ticket(current.id))).toEqual(next)
+  })
+})
+
+describe("applyTicketMessage", () => {
+  const TICKET = "ticket-1"
+  const message = (day: number, overrides = {}) =>
+    ticketMessage({ ticket_id: TICKET, created_at: `2026-11-0${day}T00:00:00Z`, ...overrides })
+  const messagesOf = (client: QueryClient) =>
+    client.getQueryData<ListTicketMessagesResponse>(queryKeys.ticketMessages(TICKET))?.messages
+
+  it("新しいメッセージを古い順の位置に挿入する", () => {
+    const client = new QueryClient()
+    const [a, c] = [message(1), message(3)]
+    client.setQueryData(queryKeys.ticketMessages(TICKET), { messages: [a, c] })
+
+    const b = message(2)
+    applyTicketMessage(client, b)
+
+    expect(messagesOf(client)?.map((m) => m.id)).toEqual([a.id, b.id, c.id])
+  })
+
+  it("同じメッセージは重複させずに差し替える", () => {
+    const client = new QueryClient()
+    const a = message(1, { status: "sending" })
+    client.setQueryData(queryKeys.ticketMessages(TICKET), { messages: [a] })
+
+    applyTicketMessage(client, { ...a, status: "delivered" })
+
+    expect(messagesOf(client)).toEqual([{ ...a, status: "delivered" }])
+  })
+
+  it("一覧を読み込んでいないチケットのキャッシュは作らない", () => {
+    const client = new QueryClient()
+
+    applyTicketMessage(client, message(1))
+
+    expect(messagesOf(client)).toBeUndefined()
   })
 })

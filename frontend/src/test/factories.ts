@@ -1,4 +1,4 @@
-import type { TicketDetail, TicketSummary } from "@/types"
+import type { TicketDetail, TicketMessage, TicketSummary } from "@/types"
 
 let seq = 0
 
@@ -27,4 +27,24 @@ export function ticketSummary(overrides: Partial<TicketSummary> = {}): TicketSum
 
 export function ticketDetail(overrides: Partial<TicketDetail> = {}): TicketDetail {
   return { ...ticketSummary(overrides), answers: [], notifications: [], ...overrides }
+}
+
+export function ticketMessage(overrides: Partial<TicketMessage> = {}): TicketMessage {
+  seq += 1
+  return {
+    id: `message-${seq}`,
+    ticket_id: "ticket-1",
+    direction: "outbound",
+    status: "sent",
+    sender_name: "担当者",
+    from_address: "no-reply@forma.example.com",
+    body: `本文 ${seq}`,
+    quoted_body: null,
+    is_auto_reply: false,
+    sender_mismatch: false,
+    attachments: [],
+    failure_reason: null,
+    created_at: `2026-11-${String((seq % 28) + 1).padStart(2, "0")}T00:00:00Z`,
+    ...overrides,
+  }
 }
