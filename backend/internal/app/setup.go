@@ -100,6 +100,7 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 		notificationRepo, ticketRepo, formRepo, statusRepo, userRepo, authz,
 		postgres.NewNotificationUoW(deps.Pool),
 		deps.EmailSender,
+		deps.Message.InboundDomain,
 	)
 	hub := pubsub.NewMemoryHub()
 	ticketUC := usecase.NewTicketUseCase(

@@ -139,6 +139,7 @@ func newNotificationUseCase(sender repository.EmailSender) *usecase.Notification
 		newUserRepo(), newAuthorizer(),
 		postgres.NewNotificationUoW(testPool),
 		sender,
+		testInboundDomain,
 	)
 }
 

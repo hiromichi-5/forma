@@ -229,6 +229,7 @@ func TestNotificationUseCase_SendNotification(t *testing.T) {
 		require.Len(t, sender.sent, 1)
 		assert.Equal(t, []string{"respondent@example.com"}, sender.sent[0].To)
 		assert.Equal(t, repository.TemplateTicketStatusChanged, sender.sent[0].TemplateName)
+		assert.Equal(t, replyAddressOf(t, ctx, ticketID), sender.sent[0].ReplyTo)
 	})
 
 	t.Run("正常系: include_detail でステータス名を含むテンプレートが使われること", func(t *testing.T) {

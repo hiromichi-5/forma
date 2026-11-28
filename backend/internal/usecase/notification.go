@@ -38,6 +38,7 @@ type NotificationUseCase struct {
 	authz            *Authorizer
 	uow              repository.UnitOfWork[repository.NotificationRepos]
 	emailSender      repository.EmailSender
+	inboundDomain    string
 	now              func() time.Time
 }
 
@@ -50,6 +51,7 @@ func NewNotificationUseCase(
 	authz *Authorizer,
 	uow repository.UnitOfWork[repository.NotificationRepos],
 	emailSender repository.EmailSender,
+	inboundDomain string,
 ) *NotificationUseCase {
 	return &NotificationUseCase{
 		notificationRepo: notificationRepo,
@@ -60,6 +62,7 @@ func NewNotificationUseCase(
 		authz:            authz,
 		uow:              uow,
 		emailSender:      emailSender,
+		inboundDomain:    inboundDomain,
 		now:              time.Now,
 	}
 }
@@ -248,6 +251,7 @@ func (uc *NotificationUseCase) sendAndRecord(
 		To:           []string{*ticket.RespondentEmail},
 		TemplateName: template,
 		TemplateData: data,
+		ReplyTo:      ticket.ReplyAddress(uc.inboundDomain),
 	}); err != nil {
 		return entity.TicketNotification{}, err
 	}
