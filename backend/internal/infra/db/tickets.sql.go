@@ -100,7 +100,8 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (int
 
 const getTicket = `-- name: GetTicket :one
 SELECT id, form_id, response_id, respondent_email, answers,
-       status_id, assignee_id, priority, submitted_at, created_at
+       status_id, assignee_id, priority, submitted_at, created_at,
+       updated_at, version, memo
 FROM tickets
 WHERE id = $1
 `
@@ -119,13 +120,17 @@ func (q *Queries) GetTicket(ctx context.Context, id pgtype.UUID) (Ticket, error)
 		&i.Priority,
 		&i.SubmittedAt,
 		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Version,
+		&i.Memo,
 	)
 	return i, err
 }
 
 const listTickets = `-- name: ListTickets :many
 SELECT id, form_id, response_id, respondent_email, answers,
-       status_id, assignee_id, priority, submitted_at, created_at
+       status_id, assignee_id, priority, submitted_at, created_at,
+       updated_at, version, memo
 FROM tickets
 WHERE form_id = $1
   AND (COALESCE(cardinality($2::uuid[]), 0) = 0 OR status_id = ANY($2::uuid[]))
@@ -172,6 +177,9 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Tic
 			&i.Priority,
 			&i.SubmittedAt,
 			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Version,
+			&i.Memo,
 		); err != nil {
 			return nil, err
 		}
@@ -218,25 +226,33 @@ func (q *Queries) SummarizeTicketsByForms(ctx context.Context, formIds []pgtype.
 
 const updateTicket = `-- name: UpdateTicket :execrows
 UPDATE tickets
-SET status_id = $2,
-    assignee_id = $3,
-    priority = $4
-WHERE id = $1
+SET status_id = $1,
+    assignee_id = $2,
+    priority = $3,
+    memo = $4,
+    version = version + 1,
+    updated_at = NOW()
+WHERE id = $5
+  AND version = $6
 `
 
 type UpdateTicketParams struct {
-	ID         pgtype.UUID `json:"id"`
 	StatusID   pgtype.UUID `json:"status_id"`
 	AssigneeID pgtype.UUID `json:"assignee_id"`
 	Priority   string      `json:"priority"`
+	Memo       string      `json:"memo"`
+	ID         pgtype.UUID `json:"id"`
+	Version    int32       `json:"version"`
 }
 
 func (q *Queries) UpdateTicket(ctx context.Context, arg UpdateTicketParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateTicket,
-		arg.ID,
 		arg.StatusID,
 		arg.AssigneeID,
 		arg.Priority,
+		arg.Memo,
+		arg.ID,
+		arg.Version,
 	)
 	if err != nil {
 		return 0, err

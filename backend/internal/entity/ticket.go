@@ -34,6 +34,9 @@ type Ticket struct {
 	Priority        Priority
 	SubmittedAt     time.Time
 	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Version         int32
+	Memo            string
 }
 
 type AssigneeChange struct {
@@ -82,6 +85,14 @@ func (t *Ticket) ChangePriority(priority *Priority) (old Priority, changed bool)
 	}
 	t.Priority = *priority
 	return old, true
+}
+
+func (t *Ticket) ChangeMemo(memo *string) (changed bool) {
+	if memo == nil || t.Memo == *memo {
+		return false
+	}
+	t.Memo = *memo
+	return true
 }
 
 func uuidPtrEqual(a, b *uuid.UUID) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/hiromichi-5/forma/backend/internal/entity"
@@ -23,6 +24,9 @@ type TicketSummary struct {
 	Assignee        *entity.UserRef
 	SubmittedAt     time.Time
 	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Version         int32
+	Memo            string
 }
 
 type TicketAnswer struct {
@@ -46,6 +50,7 @@ type TicketDetail struct {
 const (
 	DefaultTicketPageSize = 50
 	MaxTicketPageSize     = 200
+	MaxTicketMemoLength   = 10000
 )
 
 type TicketCursor = repository.TicketCursor
@@ -68,9 +73,11 @@ type TicketStatusCount struct {
 }
 
 type UpdateTicketInput struct {
+	Version  int32
 	StatusID *uuid.UUID
 	Assignee entity.AssigneeChange
 	Priority *entity.Priority
+	Memo     *string
 }
 
 type TicketNotifier interface {
@@ -376,6 +383,10 @@ func (uc *TicketUseCase) UpdateTicket(
 		return TicketDetail{}, nil, entity.NewError(entity.CodeValidation)
 	}
 
+	if in.Memo != nil && utf8.RuneCountInString(*in.Memo) > MaxTicketMemoLength {
+		return TicketDetail{}, nil, entity.NewError(entity.CodeValidation)
+	}
+
 	var notifyTypes []entity.NotificationType
 
 	if err := uc.uow.Do(ctx, func(repos repository.TicketRepos) error {
@@ -387,6 +398,9 @@ func (uc *TicketUseCase) UpdateTicket(
 				return entity.NewError(entity.CodeResourceHidden)
 			}
 			return err
+		}
+		if current.Version != in.Version {
+			return entity.NewError(entity.CodeTicketVersionConflict)
 		}
 
 		rec := changeRecorder{
@@ -428,11 +442,16 @@ func (uc *TicketUseCase) UpdateTicket(
 			)
 		}
 
-		if len(rec.entries) == 0 {
+		memoChanged := current.ChangeMemo(in.Memo)
+
+		if len(rec.entries) == 0 && !memoChanged {
 			return nil
 		}
 
 		if err := repos.Ticket.Save(ctx, current); err != nil {
+			if errors.Is(err, repository.ErrConflict) {
+				return entity.NewError(entity.CodeTicketVersionConflict)
+			}
 			return err
 		}
 		return rec.save(ctx, repos.Ticket)

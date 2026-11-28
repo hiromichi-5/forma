@@ -274,6 +274,9 @@ type Ticket struct {
 	Priority        string             `json:"priority"`
 	SubmittedAt     pgtype.Timestamptz `json:"submitted_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Version         int32              `json:"version"`
+	Memo            string             `json:"memo"`
 }
 
 type TicketHistory struct {

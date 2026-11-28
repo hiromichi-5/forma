@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -453,7 +454,7 @@ func TestTicketUseCase_UpdateTicket(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{StatusID: &newStatusID},
+			usecase.UpdateTicketInput{Version: 1, StatusID: &newStatusID},
 		)
 		require.NoError(t, err)
 
@@ -484,7 +485,7 @@ func TestTicketUseCase_UpdateTicket(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{Priority: &invalid},
+			usecase.UpdateTicketInput{Version: 1, Priority: &invalid},
 		)
 		require.Error(t, err)
 		assert.Empty(t, publisher.events())
@@ -514,7 +515,7 @@ func TestTicketUseCase_UpdateTicket(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{StatusID: &newStatusID},
+			usecase.UpdateTicketInput{Version: 1, StatusID: &newStatusID},
 		)
 		require.NoError(t, err)
 		assert.Equal(t, newStatusID, detail.Status.ID)
@@ -545,7 +546,7 @@ func TestTicketUseCase_UpdateTicket(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{Assignee: entity.SetAssignee(adminID)},
+			usecase.UpdateTicketInput{Version: 1, Assignee: entity.SetAssignee(adminID)},
 		)
 		require.NoError(t, err)
 		require.NotNil(t, detail.Assignee)
@@ -572,7 +573,7 @@ func TestTicketUseCase_UpdateTicket(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{Priority: &priority},
+			usecase.UpdateTicketInput{Version: 1, Priority: &priority},
 		)
 		require.NoError(t, err)
 		assert.Equal(t, entity.PriorityHigh, detail.Priority)
@@ -606,7 +607,7 @@ func TestTicketUseCase_UpdateTicket(t *testing.T) {
 			ctx,
 			ticketID,
 			outsiderID,
-			usecase.UpdateTicketInput{Priority: &priority},
+			usecase.UpdateTicketInput{Version: 1, Priority: &priority},
 		)
 		require.Error(t, err)
 		var appErr *entity.Error
@@ -634,12 +635,175 @@ func TestTicketUseCase_UpdateTicket(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{Priority: &invalid},
+			usecase.UpdateTicketInput{Version: 1, Priority: &invalid},
 		)
 		require.Error(t, err)
 		var appErr *entity.Error
 		require.True(t, errors.As(err, &appErr))
 		assert.Equal(t, entity.CodeValidation, appErr.Code)
+	})
+}
+
+func TestTicketUseCase_UpdateTicket_Version(t *testing.T) {
+	setup := func(t *testing.T) (context.Context, uuid.UUID, uuid.UUID, []entity.FormStatus) {
+		t.Helper()
+		truncate(t)
+		ctx := context.Background()
+		adminID := testutil.CreateVerifiedUser(
+			t, ctx, testPool, "admin@example.com", "password123", "Admin",
+		)
+		formID, defaultStatusID := testutil.CreateForm(t, ctx, testPool, "gform1", "Form", adminID)
+		ticketID := testutil.CreateTicket(t, ctx, testPool, formID, defaultStatusID, "resp-1")
+		statuses, err := newStatusUseCase().ListStatuses(ctx, formID, adminID)
+		require.NoError(t, err)
+		return ctx, adminID, ticketID, statuses
+	}
+
+	t.Run("正常系: 更新すると version が進み updated_at が更新されること", func(t *testing.T) {
+		ctx, adminID, ticketID, statuses := setup(t)
+		uc := newTicketUseCase()
+		before, err := uc.GetTicket(ctx, ticketID, adminID)
+		require.NoError(t, err)
+		assert.Equal(t, int32(1), before.Version)
+
+		detail, _, err := uc.UpdateTicket(
+			ctx, ticketID, adminID,
+			usecase.UpdateTicketInput{Version: 1, StatusID: &statuses[1].ID},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, int32(2), detail.Version)
+		assert.True(t, detail.UpdatedAt.After(before.UpdatedAt))
+	})
+
+	t.Run("正常系: 値が変わらない場合は version を進めないこと", func(t *testing.T) {
+		ctx, adminID, ticketID, statuses := setup(t)
+		uc := newTicketUseCase()
+
+		detail, _, err := uc.UpdateTicket(
+			ctx, ticketID, adminID,
+			usecase.UpdateTicketInput{Version: 1, StatusID: &statuses[0].ID},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, int32(1), detail.Version)
+	})
+
+	t.Run("準正常系: version が一致しない場合は TICKET_VERSION_CONFLICT になり変更されないこと", func(t *testing.T) {
+		ctx, adminID, ticketID, statuses := setup(t)
+		publisher := &recordingEventPublisher{}
+		uc := newTicketUseCaseWithPublisher(publisher)
+
+		_, _, err := uc.UpdateTicket(
+			ctx, ticketID, adminID,
+			usecase.UpdateTicketInput{Version: 1, StatusID: &statuses[1].ID},
+		)
+		require.NoError(t, err)
+
+		_, _, err = uc.UpdateTicket(
+			ctx, ticketID, adminID,
+			usecase.UpdateTicketInput{Version: 1, StatusID: &statuses[2].ID},
+		)
+		var appErr *entity.Error
+		require.ErrorAs(t, err, &appErr)
+		assert.Equal(t, entity.CodeTicketVersionConflict, appErr.Code)
+		assert.Len(t, publisher.events(), 1)
+
+		detail, err := uc.GetTicket(ctx, ticketID, adminID)
+		require.NoError(t, err)
+		assert.Equal(t, statuses[1].ID, detail.Status.ID)
+		histories, err := uc.ListTicketHistories(ctx, ticketID, adminID)
+		require.NoError(t, err)
+		assert.Len(t, histories, 1)
+	})
+
+	t.Run("準正常系: 同じ version で同時に更新すると1件だけ成功し履歴も1件だけ残ること", func(t *testing.T) {
+		ctx, adminID, ticketID, statuses := setup(t)
+		uc := newTicketUseCase()
+
+		targets := []uuid.UUID{statuses[1].ID, statuses[2].ID}
+		errs := make([]error, len(targets))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i, statusID := range targets {
+			wg.Go(func() {
+				<-start
+				_, _, errs[i] = uc.UpdateTicket(
+					ctx, ticketID, adminID,
+					usecase.UpdateTicketInput{Version: 1, StatusID: &statusID},
+				)
+			})
+		}
+		close(start)
+		wg.Wait()
+
+		var succeeded, conflicted int
+		for _, err := range errs {
+			var appErr *entity.Error
+			switch {
+			case err == nil:
+				succeeded++
+			case errors.As(err, &appErr) && appErr.Code == entity.CodeTicketVersionConflict:
+				conflicted++
+			default:
+				t.Fatalf("予期しないエラー: %v", err)
+			}
+		}
+		assert.Equal(t, 1, succeeded)
+		assert.Equal(t, 1, conflicted)
+
+		detail, err := uc.GetTicket(ctx, ticketID, adminID)
+		require.NoError(t, err)
+		assert.Equal(t, int32(2), detail.Version)
+		histories, err := uc.ListTicketHistories(ctx, ticketID, adminID)
+		require.NoError(t, err)
+		assert.Len(t, histories, 1)
+	})
+
+	t.Run("正常系: メモを更新すると version が進み履歴は記録されないこと", func(t *testing.T) {
+		ctx, adminID, ticketID, _ := setup(t)
+		publisher := &recordingEventPublisher{}
+		uc := newTicketUseCaseWithPublisher(publisher)
+
+		memo := "折り返し電話を希望"
+		detail, results, err := uc.UpdateTicket(
+			ctx, ticketID, adminID,
+			usecase.UpdateTicketInput{Version: 1, Memo: &memo},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, memo, detail.Memo)
+		assert.Equal(t, int32(2), detail.Version)
+		assert.Empty(t, results)
+		assert.Len(t, publisher.events(), 1)
+
+		histories, err := uc.ListTicketHistories(ctx, ticketID, adminID)
+		require.NoError(t, err)
+		assert.Empty(t, histories)
+	})
+
+	t.Run("準正常系: メモが上限を超える場合は VALIDATION_ERROR になること", func(t *testing.T) {
+		ctx, adminID, ticketID, _ := setup(t)
+		uc := newTicketUseCase()
+
+		memo := strings.Repeat("あ", usecase.MaxTicketMemoLength+1)
+		_, _, err := uc.UpdateTicket(
+			ctx, ticketID, adminID,
+			usecase.UpdateTicketInput{Version: 1, Memo: &memo},
+		)
+		var appErr *entity.Error
+		require.ErrorAs(t, err, &appErr)
+		assert.Equal(t, entity.CodeValidation, appErr.Code)
+	})
+
+	t.Run("正常系: メモは上限ちょうどまで保存できること", func(t *testing.T) {
+		ctx, adminID, ticketID, _ := setup(t)
+		uc := newTicketUseCase()
+
+		memo := strings.Repeat("あ", usecase.MaxTicketMemoLength)
+		detail, _, err := uc.UpdateTicket(
+			ctx, ticketID, adminID,
+			usecase.UpdateTicketInput{Version: 1, Memo: &memo},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, memo, detail.Memo)
 	})
 }
 
