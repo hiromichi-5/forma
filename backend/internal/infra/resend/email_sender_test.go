@@ -105,3 +105,31 @@ func TestEmailSender_SendEmail(t *testing.T) {
 		assert.Equal(t, "m1-1", captured.idempotencyKey)
 	})
 }
+
+func TestRenderTemplate_TicketMessage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("本文の改行を保ち、本文に含まれる変数の記法は置換しないこと", func(t *testing.T) {
+		t.Parallel()
+
+		body := "1行目\n{{form_title}} <b>"
+		subject, html, text, err := renderTemplate(
+			repository.TemplateTicketMessage,
+			map[string]string{
+				"subject":    "Re: 【問い合わせ】ご回答について",
+				"form_title": "問い合わせ",
+				"body":       body,
+			},
+		)
+		require.NoError(t, err)
+
+		assert.Equal(t, "Re: 【問い合わせ】ご回答について", subject)
+		assert.Contains(t, text, body+"\n")
+		assert.Contains(t, text, "問い合わせ の担当者に届きます")
+		assert.Contains(
+			t,
+			html,
+			`<div style="white-space: pre-wrap">1行目`+"\n"+`{{form_title}} &lt;b&gt;</div>`,
+		)
+	})
+}

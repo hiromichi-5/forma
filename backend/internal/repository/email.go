@@ -11,6 +11,8 @@ const (
 	TemplateTicketStatusChangedDetailed = "ticket-status-changed-detailed"
 	TemplateTicketAssigned              = "ticket-assigned"
 	TemplateTicketAssignedDetailed      = "ticket-assigned-detailed"
+
+	TemplateTicketMessage = "ticket-message"
 )
 
 type SendEmailInput struct {

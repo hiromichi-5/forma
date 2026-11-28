@@ -50,4 +50,7 @@ type TicketRepository interface {
 	ListHistories(ctx context.Context, ticketID uuid.UUID) ([]entity.TicketHistory, error)
 
 	CountByStatus(ctx context.Context, statusID uuid.UUID) (int64, error)
+
+	// SetAwaitingReply は version と updated_at を変えずに awaiting_reply を更新し、値が変わったかを返す。
+	SetAwaitingReply(ctx context.Context, id uuid.UUID, awaiting bool) (bool, error)
 }

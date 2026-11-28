@@ -197,6 +197,26 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Tic
 	return items, nil
 }
 
+const setTicketAwaitingReply = `-- name: SetTicketAwaitingReply :execrows
+UPDATE tickets
+SET awaiting_reply = $1
+WHERE id = $2
+  AND awaiting_reply <> $1
+`
+
+type SetTicketAwaitingReplyParams struct {
+	AwaitingReply bool        `json:"awaiting_reply"`
+	ID            pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) SetTicketAwaitingReply(ctx context.Context, arg SetTicketAwaitingReplyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTicketAwaitingReply, arg.AwaitingReply, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const summarizeTicketsByForms = `-- name: SummarizeTicketsByForms :many
 SELECT form_id, COUNT(1) AS ticket_count, MAX(submitted_at)::timestamptz AS latest_submitted_at
 FROM tickets

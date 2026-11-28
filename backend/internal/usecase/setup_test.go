@@ -49,6 +49,10 @@ func newNotificationRepo() repository.NotificationRepository {
 	return postgres.NewNotificationRepository(testPool)
 }
 
+func newMessageRepo() repository.MessageRepository {
+	return postgres.NewMessageRepository(testPool)
+}
+
 func newAuthorizer() *usecase.Authorizer { return usecase.NewAuthorizer(newMemberRepo()) }
 
 func newAuthUseCase() *usecase.AuthUseCase {
@@ -135,6 +139,20 @@ func newNotificationUseCase(sender repository.EmailSender) *usecase.Notification
 		newUserRepo(), newAuthorizer(),
 		postgres.NewNotificationUoW(testPool),
 		sender,
+	)
+}
+
+const (
+	testFromAddress   = "no-reply@forma.example.com"
+	testInboundDomain = "reply.forma.example.com"
+)
+
+func newMessageUseCase(sender repository.EmailSender) *usecase.MessageUseCase {
+	return usecase.NewMessageUseCase(
+		newTicketRepo(), newFormRepo(), newUserRepo(), newMessageRepo(), newAuthorizer(),
+		postgres.NewMessageUoW(testPool),
+		sender,
+		usecase.MessageConfig{FromAddress: testFromAddress, InboundDomain: testInboundDomain},
 	)
 }
 

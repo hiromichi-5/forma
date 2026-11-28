@@ -188,6 +188,21 @@ func (r *TicketRepository) CountByStatus(ctx context.Context, statusID uuid.UUID
 	return r.q.CountTicketsByStatus(ctx, toUUID(statusID))
 }
 
+func (r *TicketRepository) SetAwaitingReply(
+	ctx context.Context,
+	id uuid.UUID,
+	awaiting bool,
+) (bool, error) {
+	n, err := r.q.SetTicketAwaitingReply(ctx, db.SetTicketAwaitingReplyParams{
+		ID:            toUUID(id),
+		AwaitingReply: awaiting,
+	})
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func toTicket(row db.Ticket) entity.Ticket {
 	return entity.Ticket{
 		ID:              fromUUID(row.ID),

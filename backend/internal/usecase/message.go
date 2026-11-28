@@ -1,0 +1,261 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/hiromichi-5/forma/backend/internal/entity"
+	"github.com/hiromichi-5/forma/backend/internal/logger"
+	"github.com/hiromichi-5/forma/backend/internal/repository"
+)
+
+const (
+	MaxMessageBodyLength = 10000
+
+	messageIDTag = "forma_message_id"
+)
+
+type MessageConfig struct {
+	FromAddress   string
+	InboundDomain string
+}
+
+type MessageUseCase struct {
+	ticketRepo  repository.TicketRepository
+	formRepo    repository.FormRepository
+	userRepo    repository.UserRepository
+	messageRepo repository.MessageRepository
+	authz       *Authorizer
+	uow         repository.UnitOfWork[repository.MessageRepos]
+	emailSender repository.EmailSender
+	config      MessageConfig
+}
+
+func NewMessageUseCase(
+	ticketRepo repository.TicketRepository,
+	formRepo repository.FormRepository,
+	userRepo repository.UserRepository,
+	messageRepo repository.MessageRepository,
+	authz *Authorizer,
+	uow repository.UnitOfWork[repository.MessageRepos],
+	emailSender repository.EmailSender,
+	config MessageConfig,
+) *MessageUseCase {
+	return &MessageUseCase{
+		ticketRepo:  ticketRepo,
+		formRepo:    formRepo,
+		userRepo:    userRepo,
+		messageRepo: messageRepo,
+		authz:       authz,
+		uow:         uow,
+		emailSender: emailSender,
+		config:      config,
+	}
+}
+
+func (uc *MessageUseCase) ListMessages(
+	ctx context.Context,
+	ticketID, userID uuid.UUID,
+) ([]entity.TicketMessage, error) {
+	if _, err := uc.loadEditableTicket(ctx, ticketID, userID); err != nil {
+		return nil, err
+	}
+	return uc.messageRepo.ListByTicket(ctx, ticketID)
+}
+
+func (uc *MessageUseCase) SendMessage(
+	ctx context.Context,
+	ticketID, userID uuid.UUID,
+	body string,
+) (entity.TicketMessage, error) {
+	ticket, err := uc.loadEditableTicket(ctx, ticketID, userID)
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+
+	body = strings.TrimSpace(body)
+	if body == "" || utf8.RuneCountInString(body) > MaxMessageBodyLength {
+		return entity.TicketMessage{}, entity.NewError(entity.CodeValidation)
+	}
+
+	if ticket.RespondentEmail == nil {
+		return entity.TicketMessage{}, entity.NewError(entity.CodeRespondentEmailMissing)
+	}
+
+	form, err := uc.formRepo.GetByID(ctx, ticket.FormID)
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+	senderName, err := getUserDisplayName(ctx, uc.userRepo, userID)
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+
+	var created entity.TicketMessage
+	if err := uc.uow.Do(ctx, func(repos repository.MessageRepos) error {
+		existing, err := repos.Message.ListByTicket(ctx, ticketID)
+		if err != nil {
+			return err
+		}
+		created, err = repos.Message.Create(ctx, entity.TicketMessage{
+			ID:           uuid.New(),
+			TicketID:     ticketID,
+			Direction:    entity.MessageDirectionOutbound,
+			Status:       entity.MessageStatusSending,
+			SenderUserID: &userID,
+			SenderName:   senderName,
+			FromAddress:  uc.config.FromAddress,
+			ToAddress:    *ticket.RespondentEmail,
+			Subject:      entity.ThreadSubject(existing, form.Title),
+			BodyText:     body,
+			SendAttempts: 1,
+		})
+		if err != nil {
+			return err
+		}
+		_, err = repos.Ticket.SetAwaitingReply(ctx, ticketID, false)
+		return err
+	}); err != nil {
+		return entity.TicketMessage{}, err
+	}
+
+	return uc.deliver(ctx, ticket, form, created)
+}
+
+func (uc *MessageUseCase) ResendMessage(
+	ctx context.Context,
+	ticketID, messageID, userID uuid.UUID,
+) (entity.TicketMessage, error) {
+	ticket, err := uc.loadEditableTicket(ctx, ticketID, userID)
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+
+	form, err := uc.formRepo.GetByID(ctx, ticket.FormID)
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+
+	message, err := uc.updateMessage(ctx, messageID, func(m *entity.TicketMessage) (bool, error) {
+		if m.TicketID != ticketID {
+			return false, entity.NewError(entity.CodeResourceHidden)
+		}
+		return true, m.StartResend()
+	})
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+
+	return uc.deliver(ctx, ticket, form, message)
+}
+
+func (uc *MessageUseCase) deliver(
+	ctx context.Context,
+	ticket entity.Ticket,
+	form entity.Form,
+	message entity.TicketMessage,
+) (entity.TicketMessage, error) {
+	log := logger.From(ctx).With(
+		"ticket_id", ticket.ID.String(),
+		"message_id", message.ID.String(),
+	)
+
+	thread, err := uc.messageRepo.ListByTicket(ctx, ticket.ID)
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+	var earlier []entity.TicketMessage
+	for _, m := range thread {
+		if m.ID == message.ID {
+			break
+		}
+		earlier = append(earlier, m)
+	}
+
+	result, sendErr := uc.emailSender.SendEmail(ctx, repository.SendEmailInput{
+		To:           []string{message.ToAddress},
+		TemplateName: repository.TemplateTicketMessage,
+		TemplateData: map[string]string{
+			"subject":    message.Subject,
+			"form_title": form.Title,
+			"body":       message.BodyText,
+		},
+		FromName:       form.Title,
+		ReplyTo:        uc.replyAddress(ticket),
+		Headers:        entity.ThreadHeaders(earlier),
+		Tags:           map[string]string{messageIDTag: message.ID.String()},
+		IdempotencyKey: fmt.Sprintf("%s-%d", message.ID, message.SendAttempts),
+	})
+	if sendErr != nil {
+		log.Error("message send failed", "error", sendErr)
+	}
+
+	updated, err := uc.updateMessage(ctx, message.ID, func(m *entity.TicketMessage) (bool, error) {
+		if sendErr != nil {
+			return m.MarkFailed(sendErr.Error()), nil
+		}
+		recorded := m.RecordResendEmailID(result.ProviderEmailID)
+		return m.MarkSent() || recorded, nil
+	})
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+
+	if sendErr == nil {
+		log.Info("message sent")
+	}
+	return updated, nil
+}
+
+// updateMessage は行をロックして fn を適用し、fn が変更ありと返した場合だけ保存する。
+func (uc *MessageUseCase) updateMessage(
+	ctx context.Context,
+	messageID uuid.UUID,
+	fn func(m *entity.TicketMessage) (bool, error),
+) (entity.TicketMessage, error) {
+	var message entity.TicketMessage
+	err := uc.uow.Do(ctx, func(repos repository.MessageRepos) error {
+		var err error
+		message, err = repos.Message.GetByIDForUpdate(ctx, messageID)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				return entity.NewError(entity.CodeResourceHidden)
+			}
+			return err
+		}
+		changed, err := fn(&message)
+		if err != nil || !changed {
+			return err
+		}
+		return repos.Message.SaveDelivery(ctx, message)
+	})
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+	return message, nil
+}
+
+func (uc *MessageUseCase) loadEditableTicket(
+	ctx context.Context,
+	ticketID, userID uuid.UUID,
+) (entity.Ticket, error) {
+	ticket, err := uc.ticketRepo.GetByID(ctx, ticketID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return entity.Ticket{}, entity.NewError(entity.CodeResourceHidden)
+		}
+		return entity.Ticket{}, err
+	}
+	if err := uc.authz.RequireEditor(ctx, ticket.FormID, userID); err != nil {
+		return entity.Ticket{}, err
+	}
+	return ticket, nil
+}
+
+func (uc *MessageUseCase) replyAddress(ticket entity.Ticket) string {
+	return "reply+" + ticket.ReplyToken + "@" + uc.config.InboundDomain
+}

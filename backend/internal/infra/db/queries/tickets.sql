@@ -51,3 +51,9 @@ WHERE id = sqlc.arg(id)
 SELECT COUNT(1)
 FROM tickets
 WHERE status_id = $1;
+
+-- name: SetTicketAwaitingReply :execrows
+UPDATE tickets
+SET awaiting_reply = sqlc.arg(awaiting_reply)
+WHERE id = sqlc.arg(id)
+  AND awaiting_reply <> sqlc.arg(awaiting_reply);

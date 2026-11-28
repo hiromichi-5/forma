@@ -11,6 +11,7 @@ func TruncateAll(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
 	_, err := pool.Exec(ctx, `
 		TRUNCATE
+			ticket_messages,
 			ticket_notifications,
 			ticket_histories,
 			tickets,

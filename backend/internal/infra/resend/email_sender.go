@@ -116,8 +116,9 @@ func escapeHTML(data map[string]string) map[string]string {
 }
 
 func replaceVars(tmpl string, data map[string]string) string {
+	pairs := make([]string, 0, len(data)*2)
 	for k, v := range data {
-		tmpl = strings.ReplaceAll(tmpl, "{{"+k+"}}", v)
+		pairs = append(pairs, "{{"+k+"}}", v)
 	}
-	return tmpl
+	return strings.NewReplacer(pairs...).Replace(tmpl)
 }

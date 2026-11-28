@@ -1,0 +1,300 @@
+package usecase_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/hiromichi-5/forma/backend/internal/entity"
+	"github.com/hiromichi-5/forma/backend/internal/repository"
+	"github.com/hiromichi-5/forma/backend/internal/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type messageEmailSender struct {
+	sent []repository.SendEmailInput
+	err  error
+}
+
+func (s *messageEmailSender) SendEmail(
+	_ context.Context,
+	input repository.SendEmailInput,
+) (repository.SendEmailResult, error) {
+	s.sent = append(s.sent, input)
+	if s.err != nil {
+		return repository.SendEmailResult{}, s.err
+	}
+	return repository.SendEmailResult{ProviderEmailID: fmt.Sprintf("resend-%d", len(s.sent))}, nil
+}
+
+type messageFixture struct {
+	adminID  uuid.UUID
+	formID   uuid.UUID
+	statusID uuid.UUID
+	ticketID uuid.UUID
+}
+
+func setupMessageFixture(t *testing.T) messageFixture {
+	t.Helper()
+	truncate(t)
+	ctx := context.Background()
+	adminID := testutil.CreateVerifiedUser(
+		t, ctx, testPool, "admin@example.com", "password123", "Admin",
+	)
+	formID, statusID := testutil.CreateForm(t, ctx, testPool, "gform1", "問い合わせ", adminID)
+	ticketID := testutil.CreateTicketWithRespondent(
+		t, ctx, testPool, formID, statusID, "resp-1", "respondent@example.com",
+	)
+	return messageFixture{adminID: adminID, formID: formID, statusID: statusID, ticketID: ticketID}
+}
+
+func replyTokenOf(t *testing.T, ctx context.Context, ticketID uuid.UUID) string {
+	t.Helper()
+	var token string
+	require.NoError(t, testPool.QueryRow(ctx,
+		`SELECT reply_token FROM tickets WHERE id = $1`, ticketID).Scan(&token))
+	return token
+}
+
+func awaitingReplyOf(t *testing.T, ctx context.Context, ticketID uuid.UUID) bool {
+	t.Helper()
+	var awaiting bool
+	require.NoError(t, testPool.QueryRow(ctx,
+		`SELECT awaiting_reply FROM tickets WHERE id = $1`, ticketID).Scan(&awaiting))
+	return awaiting
+}
+
+func setMessageID(t *testing.T, ctx context.Context, messageID uuid.UUID, value string) {
+	t.Helper()
+	_, err := testPool.Exec(ctx,
+		`UPDATE ticket_messages SET message_id = $2 WHERE id = $1`, messageID, value)
+	require.NoError(t, err)
+}
+
+func requireCode(t *testing.T, err error, code entity.Code) {
+	t.Helper()
+	var domainErr *entity.Error
+	require.True(t, errors.As(err, &domainErr), "err = %v", err)
+	assert.Equal(t, code, domainErr.Code)
+}
+
+func TestMessageUseCase_SendMessage(t *testing.T) {
+	t.Run("正常系: 回答者へ送信し、sent として保存されること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		_, err := testPool.Exec(
+			ctx,
+			`UPDATE tickets SET awaiting_reply = TRUE WHERE id = $1`,
+			f.ticketID,
+		)
+		require.NoError(t, err)
+
+		sender := &messageEmailSender{}
+		msg, err := newMessageUseCase(
+			sender,
+		).SendMessage(ctx, f.ticketID, f.adminID, "  ご回答ありがとうございます。\n詳細を教えてください。\n")
+		require.NoError(t, err)
+
+		assert.Equal(t, entity.MessageDirectionOutbound, msg.Direction)
+		assert.Equal(t, entity.MessageStatusSent, msg.Status)
+		assert.Equal(t, "ご回答ありがとうございます。\n詳細を教えてください。", msg.BodyText)
+		assert.Equal(t, "Admin", msg.SenderName)
+		assert.Equal(t, testFromAddress, msg.FromAddress)
+		assert.Equal(t, "respondent@example.com", msg.ToAddress)
+		assert.Equal(t, "【問い合わせ】ご回答について", msg.Subject)
+		require.NotNil(t, msg.ResendEmailID)
+		assert.Equal(t, "resend-1", *msg.ResendEmailID)
+		assert.False(t, awaitingReplyOf(t, ctx, f.ticketID))
+
+		require.Len(t, sender.sent, 1)
+		in := sender.sent[0]
+		assert.Equal(t, []string{"respondent@example.com"}, in.To)
+		assert.Equal(t, repository.TemplateTicketMessage, in.TemplateName)
+		assert.Equal(t, "【問い合わせ】ご回答について", in.TemplateData["subject"])
+		assert.Equal(t, msg.BodyText, in.TemplateData["body"])
+		assert.Equal(t, "問い合わせ", in.FromName)
+		assert.Equal(t, "reply+"+replyTokenOf(t, ctx, f.ticketID)+"@"+testInboundDomain, in.ReplyTo)
+		assert.Nil(t, in.Headers)
+		assert.Equal(t, map[string]string{"forma_message_id": msg.ID.String()}, in.Tags)
+		assert.Equal(t, msg.ID.String()+"-1", in.IdempotencyKey)
+	})
+
+	t.Run("正常系: 2通目は件名に Re: が付き、判明している message_id でスレッドをつなぐこと", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		sender := &messageEmailSender{}
+		uc := newMessageUseCase(sender)
+
+		first, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "1通目")
+		require.NoError(t, err)
+		setMessageID(t, ctx, first.ID, "<first@example.com>")
+
+		second, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "2通目")
+		require.NoError(t, err)
+
+		assert.Equal(t, "Re: 【問い合わせ】ご回答について", second.Subject)
+		require.Len(t, sender.sent, 2)
+		assert.Equal(t, map[string]string{
+			"In-Reply-To": "<first@example.com>",
+			"References":  "<first@example.com>",
+		}, sender.sent[1].Headers)
+	})
+
+	t.Run("準正常系: 送信に失敗しても failed として保存し、エラーにしないこと", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+
+		sender := &messageEmailSender{err: errors.New("resend unavailable")}
+		msg, err := newMessageUseCase(sender).SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		assert.Equal(t, entity.MessageStatusFailed, msg.Status)
+		require.NotNil(t, msg.FailureReason)
+		assert.Equal(t, "resend unavailable", *msg.FailureReason)
+		assert.Nil(t, msg.ResendEmailID)
+
+		stored, err := newMessageRepo().GetByID(ctx, msg.ID)
+		require.NoError(t, err)
+		assert.Equal(t, entity.MessageStatusFailed, stored.Status)
+	})
+
+	t.Run("準正常系: 回答者のメールアドレスがないチケットは RESPONDENT_EMAIL_MISSING になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		ticketID := testutil.CreateTicket(t, ctx, testPool, f.formID, f.statusID, "resp-2")
+
+		sender := &messageEmailSender{}
+		_, err := newMessageUseCase(sender).SendMessage(ctx, ticketID, f.adminID, "本文")
+		requireCode(t, err, entity.CodeRespondentEmailMissing)
+		assert.Empty(t, sender.sent)
+
+		messages, err := newMessageRepo().ListByTicket(ctx, ticketID)
+		require.NoError(t, err)
+		assert.Empty(t, messages)
+	})
+
+	t.Run("準正常系: 空白だけの本文と、上限を超える本文は VALIDATION_ERROR になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		uc := newMessageUseCase(&messageEmailSender{})
+
+		_, err := uc.SendMessage(ctx, f.ticketID, f.adminID, " \n\t ")
+		requireCode(t, err, entity.CodeValidation)
+
+		_, err = uc.SendMessage(ctx, f.ticketID, f.adminID, strings.Repeat("あ", 10001))
+		requireCode(t, err, entity.CodeValidation)
+
+		_, err = uc.SendMessage(ctx, f.ticketID, f.adminID, strings.Repeat("あ", 10000))
+		require.NoError(t, err)
+	})
+
+	t.Run("準正常系: 非メンバーは RESOURCE_HIDDEN になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		outsiderID := testutil.CreateVerifiedUser(
+			t, ctx, testPool, "outsider@example.com", "password123", "Outsider",
+		)
+
+		_, err := newMessageUseCase(
+			&messageEmailSender{},
+		).SendMessage(ctx, f.ticketID, outsiderID, "本文")
+		requireCode(t, err, entity.CodeResourceHidden)
+	})
+}
+
+func TestMessageUseCase_ResendMessage(t *testing.T) {
+	t.Run("正常系: failed のメッセージを再送すると、新しい冪等キーで送って sent になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		sender := &messageEmailSender{err: errors.New("timeout")}
+		uc := newMessageUseCase(sender)
+		failed, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		sender.err = nil
+		msg, err := uc.ResendMessage(ctx, f.ticketID, failed.ID, f.adminID)
+		require.NoError(t, err)
+
+		assert.Equal(t, entity.MessageStatusSent, msg.Status)
+		assert.Nil(t, msg.FailureReason)
+		assert.Equal(t, int32(2), msg.SendAttempts)
+		require.Len(t, sender.sent, 2)
+		assert.Equal(t, failed.ID.String()+"-2", sender.sent[1].IdempotencyKey)
+	})
+
+	t.Run("準正常系: sent のメッセージは MESSAGE_NOT_RESENDABLE になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		sender := &messageEmailSender{}
+		uc := newMessageUseCase(sender)
+		sent, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		_, err = uc.ResendMessage(ctx, f.ticketID, sent.ID, f.adminID)
+		requireCode(t, err, entity.CodeMessageNotResendable)
+		assert.Len(t, sender.sent, 1)
+	})
+
+	t.Run("準正常系: 別のチケットのメッセージは RESOURCE_HIDDEN になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		otherTicketID := testutil.CreateTicketWithRespondent(
+			t, ctx, testPool, f.formID, f.statusID, "resp-2", "other@example.com",
+		)
+		sender := &messageEmailSender{err: errors.New("timeout")}
+		uc := newMessageUseCase(sender)
+		failed, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		_, err = uc.ResendMessage(ctx, otherTicketID, failed.ID, f.adminID)
+		requireCode(t, err, entity.CodeResourceHidden)
+
+		stored, err := newMessageRepo().GetByID(ctx, failed.ID)
+		require.NoError(t, err)
+		assert.Equal(t, entity.MessageStatusFailed, stored.Status)
+	})
+
+	t.Run("準正常系: 存在しないメッセージは RESOURCE_HIDDEN になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+
+		_, err := newMessageUseCase(
+			&messageEmailSender{},
+		).ResendMessage(ctx, f.ticketID, uuid.New(), f.adminID)
+		requireCode(t, err, entity.CodeResourceHidden)
+	})
+}
+
+func TestMessageUseCase_ListMessages(t *testing.T) {
+	t.Run("正常系: チケットのメッセージを古い順に返すこと", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		uc := newMessageUseCase(&messageEmailSender{})
+		for _, body := range []string{"1通目", "2通目", "3通目"} {
+			_, err := uc.SendMessage(ctx, f.ticketID, f.adminID, body)
+			require.NoError(t, err)
+		}
+
+		messages, err := uc.ListMessages(ctx, f.ticketID, f.adminID)
+		require.NoError(t, err)
+
+		require.Len(t, messages, 3)
+		assert.Equal(t, "1通目", messages[0].BodyText)
+		assert.Equal(t, "3通目", messages[2].BodyText)
+	})
+
+	t.Run("準正常系: 非メンバーは RESOURCE_HIDDEN になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		outsiderID := testutil.CreateVerifiedUser(
+			t, ctx, testPool, "outsider@example.com", "password123", "Outsider",
+		)
+
+		_, err := newMessageUseCase(&messageEmailSender{}).ListMessages(ctx, f.ticketID, outsiderID)
+		requireCode(t, err, entity.CodeResourceHidden)
+	})
+}
