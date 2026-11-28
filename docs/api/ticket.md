@@ -54,7 +54,10 @@
         "display_name": "田中花子"
       },
       "submitted_at": "2026-03-30T08:00:00Z",
-      "created_at": "2026-03-30T12:00:00Z"
+      "created_at": "2026-03-30T12:00:00Z",
+      "updated_at": "2026-03-30T14:00:00Z",
+      "version": 3,
+      "memo": "折り返しの電話を希望"
     }
   ],
   "next_cursor": "eyJzdWJtaXR0ZWRfYXQiOi..."
@@ -63,6 +66,9 @@
 
 | フィールド | 型 | 説明 |
 | --- | --- | --- |
+| `tickets[].updated_at` | string | `PATCH /v1/tickets/:ticket_id` で最後に更新された日時。一度も更新されていなければ作成日時 |
+| `tickets[].version` | integer | 楽観ロックに使うバージョン。更新のたびに1増える |
+| `tickets[].memo` | string | チーム内で共有する対応メモ。未入力なら空文字列 |
 | `next_cursor` | string? | 次のページを取得するためのカーソル。最後のページなら `null` |
 
 ### エラー
@@ -155,6 +161,9 @@
   "assignee": null,
   "submitted_at": "2026-03-30T08:00:00Z",
   "created_at": "2026-03-30T12:00:00Z",
+  "updated_at": "2026-03-30T14:00:00Z",
+  "version": 3,
+  "memo": "折り返しの電話を希望",
   "answers": [
     {
       "question_id": "qid_001",
@@ -204,7 +213,7 @@
 
 ## PATCH /v1/tickets/:ticket_id
 
-チケットのステータス・担当者・優先度を更新する。変更は履歴に記録される。
+チケットのステータス・担当者・優先度・対応メモを更新する。ステータス・担当者・優先度の変更は履歴に記録される。
 
 | 項目 | 値 |
 | --- | --- |
@@ -215,16 +224,19 @@
 
 ### リクエストボディ
 
-すべてオプショナル。指定されたフィールドのみ更新される。
+`version` は必須。それ以外は指定されたフィールドのみ更新される。
 
 | フィールド | 型 | 必須 | 説明 |
 | --- | --- | --- | --- |
+| `version` | integer | Yes | クライアントが最後に取得したチケットの `version` |
 | `status_id` | string? | No | 新しいステータス UUID |
 | `assignee_id` | string / null | No | 新しい担当者 UUID。`null` で担当者を解除 |
 | `priority` | string? | No | 新しい優先度（`high`, `medium`, `low`） |
+| `memo` | string? | No | 新しい対応メモ。1万文字以下。空文字列でメモを消す |
 
 ```json
 {
+  "version": 3,
   "status_id": "770e8400-...",
   "assignee_id": "880e8400-...",
   "priority": "high"
@@ -235,6 +247,7 @@
 
 ```json
 {
+  "version": 3,
   "assignee_id": null
 }
 ```
@@ -267,9 +280,10 @@
 
 | コード | HTTP | 条件 |
 | --- | --- | --- |
-| `VALIDATION_ERROR` | 400 | priority が不正な値、assignee_id と null を同時指定 |
+| `VALIDATION_ERROR` | 400 | version がない、priority が不正な値、assignee_id と null を同時指定、memo が1万文字を超える |
 | `RESOURCE_HIDDEN` | 404 | チケットが存在しない、メンバーでない、指定ステータスが不正、担当者がメンバーでない |
 | `USER_NOT_FOUND` | 404 | 指定担当者のユーザーが存在しない |
+| `TICKET_VERSION_CONFLICT` | 409 | `version` が現在のチケットの `version` と一致しない |
 
 通知メールの送信失敗はエラーにしない。チケットの更新は成功として `200 OK` を返し、`notification_results` の `result` で伝える。
 
@@ -278,6 +292,9 @@
 - `assignee_id` フィールドは JSON の `null`（担当者解除）と未指定（変更なし）を `nullableUUIDPayload` で判別する
 - 変更履歴は `changeRecorder` が各フィールドの変更を蓄積し、トランザクション内で一括保存する
 - 値が変わらない場合（同じステータスへの更新など）は変更履歴を記録しない
+- 楽観ロックで同時更新を防ぐ。トランザクションの中で `version` を比べ、さらに `UPDATE ... WHERE version = $n` で更新する。同じ `version` の要求が同時に届いても、更新に成功するのは1件だけで、残りは `TICKET_VERSION_CONFLICT` になる。そのため、変更履歴と通知が重複しない
+- いずれかの値が変わった場合だけ、`version` を1増やし `updated_at` を更新する。値が変わらない要求は、`version` が一致していれば成功として扱う
+- 対応メモの変更は変更履歴に記録せず、通知も送らない。メモの全文が履歴のタイムラインに並ぶことを避けるためである
 - 通知メールはトランザクションのコミット後、レスポンスを返す前に同期的に送信する。値が変わらず変更履歴が記録されない場合は通知も送信しない
 - `tickets.respondent_email` が `null` のチケットは、設定に関わらず送信しない
 - 担当者の解除（`assignee_id: null`）は通知の対象外
