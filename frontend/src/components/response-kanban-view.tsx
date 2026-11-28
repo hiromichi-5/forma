@@ -1,4 +1,5 @@
 import type { FormStatus, Member, TicketSummary, TicketPriority } from "@/types"
+import { AwaitingReplyBadge } from "@/components/awaiting-reply-badge"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -104,6 +105,11 @@ function DraggableCard({
                 {response.title}
               </h4>
               <p className="truncate text-xs text-muted-foreground">{email}</p>
+              {response.awaiting_reply && (
+                <div className="mt-1">
+                  <AwaitingReplyBadge />
+                </div>
+              )}
             </div>
           </Button>
           <Select

@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type { FormStatus, Member, TicketPriority, TicketSummary } from "@/types"
+import { AwaitingReplyBadge } from "@/components/awaiting-reply-badge"
 import { InfiniteScrollTrigger } from "@/components/infinite-scroll-trigger"
 import { useTicketList } from "@/hooks/use-ticket-list"
 import type { TicketListFilter } from "@/queries/keys"
@@ -109,7 +110,10 @@ export function ResponseTableView({
                         aria-controls={detailId}
                       >
                         <div>
-                          <p className="font-medium text-foreground">{email}</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium text-foreground">{email}</p>
+                            {response.awaiting_reply && <AwaitingReplyBadge />}
+                          </div>
                           <p className="mt-1 text-sm text-muted-foreground">{response.title}</p>
                         </div>
                         {isExpanded ? (
