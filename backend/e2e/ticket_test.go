@@ -91,6 +91,7 @@ func TestTicketScenario(t *testing.T) {
 
 	var ticketID string
 	var statusIDs []string
+	var version float64
 
 	t.Run("sync: フォーム登録時に自動同期済みのため再同期しても新規チケットが増えないこと", func(t *testing.T) {
 		resp := postJSON(t, client, fmt.Sprintf("/v1/forms/%s/sync", formID), nil)
@@ -175,6 +176,10 @@ func TestTicketScenario(t *testing.T) {
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "medium", body["priority"])
 		assert.NotNil(t, body["status"])
+		assert.Equal(t, "", body["memo"])
+		assert.NotEmpty(t, body["updated_at"])
+		version = body["version"].(float64)
+		assert.Equal(t, float64(1), version)
 	})
 
 	t.Run("ステータスIDを取得", func(t *testing.T) {
@@ -195,6 +200,7 @@ func TestTicketScenario(t *testing.T) {
 
 		// "対応中" (2番目のステータス) に変更
 		resp := patchJSON(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID), map[string]any{
+			"version":   version,
 			"status_id": statusIDs[1],
 		})
 		var body map[string]any
@@ -203,6 +209,8 @@ func TestTicketScenario(t *testing.T) {
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		status := body["status"].(map[string]any)
 		assert.Equal(t, "対応中", status["name"])
+		assert.Equal(t, version+1, body["version"])
+		version = body["version"].(float64)
 	})
 
 	t.Run("チケット更新: 担当者を設定できる", func(t *testing.T) {
@@ -213,6 +221,7 @@ func TestTicketScenario(t *testing.T) {
 		myID := me["id"].(string)
 
 		resp := patchJSON(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID), map[string]any{
+			"version":     version,
 			"assignee_id": myID,
 		})
 		var body map[string]any
@@ -222,10 +231,12 @@ func TestTicketScenario(t *testing.T) {
 		assert.NotNil(t, body["assignee"])
 		assignee := body["assignee"].(map[string]any)
 		assert.Equal(t, myID, assignee["id"])
+		version = body["version"].(float64)
 	})
 
 	t.Run("チケット更新: 優先度を変更できる", func(t *testing.T) {
 		resp := patchJSON(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID), map[string]any{
+			"version":  version,
 			"priority": "high",
 		})
 		var body map[string]any
@@ -233,10 +244,12 @@ func TestTicketScenario(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "high", body["priority"])
+		version = body["version"].(float64)
 	})
 
 	t.Run("チケット更新: 担当者をクリアできる", func(t *testing.T) {
 		resp := patchJSON(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID), map[string]any{
+			"version":     version,
 			"assignee_id": nil,
 		})
 		var body map[string]any
@@ -244,6 +257,50 @@ func TestTicketScenario(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Nil(t, body["assignee"])
+		version = body["version"].(float64)
+	})
+
+	t.Run("チケット更新: メモを更新できる", func(t *testing.T) {
+		resp := patchJSON(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID), map[string]any{
+			"version": version,
+			"memo":    "折り返し電話を希望",
+		})
+		var body map[string]any
+		readJSON(t, resp, &body)
+
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "折り返し電話を希望", body["memo"])
+		assert.Equal(t, version+1, body["version"])
+		version = body["version"].(float64)
+	})
+
+	t.Run("チケット更新: 古い version では TICKET_VERSION_CONFLICT になる", func(t *testing.T) {
+		resp := patchJSON(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID), map[string]any{
+			"version":  version - 1,
+			"priority": "low",
+		})
+		var body map[string]any
+		readJSON(t, resp, &body)
+
+		assert.Equal(t, http.StatusConflict, resp.StatusCode)
+		assert.Equal(t, "TICKET_VERSION_CONFLICT", body["code"])
+
+		resp = get(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID))
+		var detail map[string]any
+		readJSON(t, resp, &detail)
+		assert.Equal(t, "high", detail["priority"])
+		assert.Equal(t, version, detail["version"])
+	})
+
+	t.Run("チケット更新: version がなければ VALIDATION_ERROR になる", func(t *testing.T) {
+		resp := patchJSON(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID), map[string]any{
+			"priority": "low",
+		})
+		var body map[string]any
+		readJSON(t, resp, &body)
+
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		assert.Equal(t, "VALIDATION_ERROR", body["code"])
 	})
 
 	t.Run("履歴確認: チケットの変更履歴を取得できる", func(t *testing.T) {

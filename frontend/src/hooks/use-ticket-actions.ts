@@ -1,23 +1,23 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import type {
-  NotificationResult,
-  NotificationType,
-  TicketPriority,
-  TicketUpdateResponse,
-  UpdateTicketRequest,
-} from "@/types"
+import type { NotificationResult, NotificationType, TicketPriority } from "@/types"
 import { apiClient } from "@/lib/api"
-import { toastApiError } from "@/lib/api-error"
-import { applyTicketUpdate, findCachedTicket } from "@/lib/ticket-cache"
+import { hasApiErrorCode, toastApiError } from "@/lib/api-error"
+import { findCachedTicket } from "@/lib/ticket-cache"
+import {
+  isChangeApplied,
+  refreshTicket,
+  sendTicketUpdate,
+  type TicketChange,
+} from "@/lib/ticket-update"
 import { useNotificationSettings } from "@/hooks/use-notification-settings"
 
 /** confirm モードで、変更の実行前に操作者へ通知の可否を確認する対象。 */
 export type PendingNotification = {
   notificationType: NotificationType
   responseId: string
-  request: UpdateTicketRequest
+  request: TicketChange
 }
 
 const NOTIFICATION_LABELS: Record<NotificationType, string> = {
@@ -47,20 +47,39 @@ export function useTicketActions(formId: string) {
       })
   }
 
-  const applyUpdate = ({ notification_results, ...detail }: TicketUpdateResponse) => {
-    applyTicketUpdate(queryClient, detail)
-    warnFailedNotifications(notification_results)
+  // 他のメンバーが先に更新していた場合は、最新の内容を表示したうえで、
+  // 操作者の変更を失わないよう、やり直せる操作をトーストに残す。
+  const handleConflict = async (id: string, change: TicketChange, retry: () => void) => {
+    let latest
+    try {
+      latest = await refreshTicket(queryClient, id)
+    } catch (error) {
+      console.error("Failed to refresh ticket:", error)
+      toastApiError(error, {}, "最新の内容を取得できませんでした")
+      return
+    }
+    if (isChangeApplied(latest, change)) return
+    toast.warning("他のメンバーが先にこのチケットを更新しました", {
+      description: "最新の内容を表示しています。あなたの変更はまだ反映されていません。",
+      action: { label: "変更をやり直す", onClick: retry },
+    })
   }
 
   const updateTicket = async (
     id: string,
-    request: UpdateTicketRequest,
+    change: TicketChange,
     failureMessage: string,
+    retry: () => void,
   ): Promise<boolean> => {
     try {
-      applyUpdate(await apiClient.updateTicket(id, request))
+      const { notificationResults } = await sendTicketUpdate(queryClient, formId, id, change)
+      warnFailedNotifications(notificationResults)
       return true
     } catch (error) {
+      if (hasApiErrorCode(error, "TICKET_VERSION_CONFLICT")) {
+        await handleConflict(id, change, retry)
+        return false
+      }
       console.error(failureMessage, error)
       toastApiError(error, {}, failureMessage)
       return false
@@ -74,7 +93,7 @@ export function useTicketActions(formId: string) {
   }
 
   const updateResponseStatus = async (id: string, statusId: string) => {
-    const request: UpdateTicketRequest = { status_id: statusId }
+    const request: TicketChange = { status_id: statusId }
     if (needsConfirmation(id, "status_change")) {
       setPendingNotification({
         notificationType: "status_change",
@@ -83,11 +102,13 @@ export function useTicketActions(formId: string) {
       })
       return
     }
-    await updateTicket(id, request, "対応状況の変更に失敗しました")
+    await updateTicket(id, request, "対応状況の変更に失敗しました", () => {
+      void updateResponseStatus(id, statusId)
+    })
   }
 
   const assignResponse = async (id: string, userId: string | null) => {
-    const request: UpdateTicketRequest = { assignee_id: userId }
+    const request: TicketChange = { assignee_id: userId }
     // 担当者の解除は通知の対象外。
     if (userId !== null && needsConfirmation(id, "assignee_assigned")) {
       setPendingNotification({
@@ -97,11 +118,15 @@ export function useTicketActions(formId: string) {
       })
       return
     }
-    await updateTicket(id, request, "担当者の変更に失敗しました")
+    await updateTicket(id, request, "担当者の変更に失敗しました", () => {
+      void assignResponse(id, userId)
+    })
   }
 
   const updatePriority = async (id: string, priority: TicketPriority) => {
-    await updateTicket(id, { priority }, "優先度の変更に失敗しました")
+    await updateTicket(id, { priority }, "優先度の変更に失敗しました", () => {
+      void updatePriority(id, priority)
+    })
   }
 
   // confirm モードでの送信と、詳細画面からの再送の両方で使う。
@@ -131,7 +156,12 @@ export function useTicketActions(formId: string) {
     setPendingNotification(null)
     if (!pending) return
 
-    const updated = await updateTicket(pending.responseId, pending.request, "変更に失敗しました")
+    const updated = await updateTicket(
+      pending.responseId,
+      pending.request,
+      "変更に失敗しました",
+      () => setPendingNotification(pending),
+    )
     if (!updated || !notify) return
 
     await sendNotification(pending.responseId, pending.notificationType)

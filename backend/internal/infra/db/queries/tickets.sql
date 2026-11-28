@@ -5,7 +5,8 @@ ON CONFLICT (form_id, response_id) DO NOTHING;
 
 -- name: ListTickets :many
 SELECT id, form_id, response_id, respondent_email, answers,
-       status_id, assignee_id, priority, submitted_at, created_at
+       status_id, assignee_id, priority, submitted_at, created_at,
+       updated_at, version, memo
 FROM tickets
 WHERE form_id = sqlc.arg(form_id)
   AND (COALESCE(cardinality(sqlc.arg(status_ids)::uuid[]), 0) = 0 OR status_id = ANY(sqlc.arg(status_ids)::uuid[]))
@@ -30,16 +31,21 @@ GROUP BY form_id;
 
 -- name: GetTicket :one
 SELECT id, form_id, response_id, respondent_email, answers,
-       status_id, assignee_id, priority, submitted_at, created_at
+       status_id, assignee_id, priority, submitted_at, created_at,
+       updated_at, version, memo
 FROM tickets
 WHERE id = $1;
 
 -- name: UpdateTicket :execrows
 UPDATE tickets
-SET status_id = $2,
-    assignee_id = $3,
-    priority = $4
-WHERE id = $1;
+SET status_id = sqlc.arg(status_id),
+    assignee_id = sqlc.arg(assignee_id),
+    priority = sqlc.arg(priority),
+    memo = sqlc.arg(memo),
+    version = version + 1,
+    updated_at = NOW()
+WHERE id = sqlc.arg(id)
+  AND version = sqlc.arg(version);
 
 -- name: CountTicketsByStatus :one
 SELECT COUNT(1)

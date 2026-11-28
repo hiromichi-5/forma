@@ -137,11 +137,16 @@ func (r *TicketRepository) Save(ctx context.Context, ticket entity.Ticket) error
 		StatusID:   toUUID(ticket.StatusID),
 		AssigneeID: toNullUUID(ticket.AssigneeID),
 		Priority:   string(ticket.Priority),
+		Memo:       ticket.Memo,
+		Version:    ticket.Version,
 	})
 	if err != nil {
 		return repoError(err)
 	}
-	return rowsError(n)
+	if n == 0 {
+		return repository.ErrConflict
+	}
+	return nil
 }
 
 func (r *TicketRepository) CreateHistory(
@@ -194,6 +199,9 @@ func toTicket(row db.Ticket) entity.Ticket {
 		Priority:        entity.Priority(row.Priority),
 		SubmittedAt:     fromTimestamptz(row.SubmittedAt),
 		CreatedAt:       fromTimestamptz(row.CreatedAt),
+		UpdatedAt:       fromTimestamptz(row.UpdatedAt),
+		Version:         row.Version,
+		Memo:            row.Memo,
 	}
 }
 

@@ -203,6 +203,9 @@ type ticketSummaryResp struct {
 	Assignee        *ticketAssigneeResp `json:"assignee"`
 	SubmittedAt     string              `json:"submitted_at"`
 	CreatedAt       string              `json:"created_at"`
+	UpdatedAt       string              `json:"updated_at"`
+	Version         int32               `json:"version"`
+	Memo            string              `json:"memo"`
 }
 
 type ticketAnswerResp struct {
@@ -251,6 +254,9 @@ func toTicketSummaryResp(t usecase.TicketSummary) ticketSummaryResp {
 		Title:           t.Title,
 		SubmittedAt:     t.SubmittedAt.UTC().Format(time.RFC3339),
 		CreatedAt:       t.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:       t.UpdatedAt.UTC().Format(time.RFC3339),
+		Version:         t.Version,
+		Memo:            t.Memo,
 	}
 	if t.Assignee != nil {
 		resp.Assignee = &ticketAssigneeResp{

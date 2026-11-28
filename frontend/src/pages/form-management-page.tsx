@@ -5,6 +5,7 @@ import { FormManagementHeader } from "@/components/form-management-header"
 import { ResponseTableView } from "@/components/response-table-view"
 import { ResponseKanbanView } from "@/components/response-kanban-view"
 import { ResponseDetail } from "@/components/response-detail"
+import { TicketMemo } from "@/components/ticket-memo"
 import { MembersDialog } from "@/components/members/members-dialog"
 import { NotificationsDialog } from "@/components/notifications-dialog"
 import { StatusesDialog } from "@/components/statuses/statuses-dialog"
@@ -253,6 +254,15 @@ export default function FormManagementPage() {
           onAssignChange={assignResponse}
           onPriorityChange={updatePriority}
           onSendNotification={sendNotification}
+          memo={
+            formId && (
+              <TicketMemo
+                key={selectedResponse.id}
+                formId={formId}
+                ticketId={selectedResponse.id}
+              />
+            )
+          }
         />
       )}
 

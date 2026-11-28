@@ -175,9 +175,11 @@ func (h *TicketHandler) GetV1TicketsTicketId(c *gin.Context) {
 }
 
 type patchTicketReq struct {
+	Version  *int32              `json:"version"     binding:"required"`
 	StatusID *string             `json:"status_id"`
 	Assignee nullableUUIDPayload `json:"assignee_id"`
 	Priority *string             `json:"priority"    binding:"omitempty,oneof=high medium low"`
+	Memo     *string             `json:"memo"`
 }
 
 type nullableUUIDPayload struct {
@@ -247,9 +249,11 @@ func (h *TicketHandler) PatchV1TicketsTicketId(c *gin.Context) {
 	}
 
 	detail, results, err := h.uc.UpdateTicket(c, ticketID, userID, usecase.UpdateTicketInput{
+		Version:  *req.Version,
 		StatusID: statusID,
 		Assignee: req.Assignee.assigneeChange(),
 		Priority: (*entity.Priority)(req.Priority),
+		Memo:     req.Memo,
 	})
 	if err != nil {
 		handleError(c, err)

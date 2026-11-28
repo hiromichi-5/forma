@@ -99,6 +99,9 @@ func buildSummary(
 		Assignee:        buildAssignee(ticket.AssigneeID, fctx.members),
 		SubmittedAt:     ticket.SubmittedAt,
 		CreatedAt:       ticket.CreatedAt,
+		UpdatedAt:       ticket.UpdatedAt,
+		Version:         ticket.Version,
+		Memo:            ticket.Memo,
 	}
 }
 

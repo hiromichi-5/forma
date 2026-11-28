@@ -34,6 +34,10 @@ var errorDefs = map[entity.Code]errorDef{
 	entity.CodeActiveInviteAlreadyExists: {http.StatusConflict, "このメールアドレスへの有効な招待が既に存在します"},
 	entity.CodeStatusConflict:            {http.StatusConflict, "ステータス名または表示順が競合しています"},
 	entity.CodeNotificationDisabled:      {http.StatusConflict, "管理者によってこの通知は無効化されています"},
+	entity.CodeTicketVersionConflict: {
+		http.StatusConflict,
+		"他のメンバーがこのチケットを更新しました。最新の内容を確認してください",
+	},
 	entity.CodeRespondentEmailMissing: {
 		http.StatusConflict,
 		"回答者のメールアドレスが登録されていません",

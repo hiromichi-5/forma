@@ -396,7 +396,7 @@ func TestTicketUseCase_UpdateTicket_Notification(t *testing.T) {
 		sender := &recordingEmailSender{}
 		uc := newTicketUseCaseWith(&noopEventPublisher{}, newNotificationUseCase(sender))
 		detail, results, err := uc.UpdateTicket(
-			ctx, ticketID, adminID, usecase.UpdateTicketInput{StatusID: &newStatusID},
+			ctx, ticketID, adminID, usecase.UpdateTicketInput{Version: 1, StatusID: &newStatusID},
 		)
 		require.NoError(t, err)
 
@@ -437,7 +437,7 @@ func TestTicketUseCase_UpdateTicket_Notification(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{StatusID: &newStatusID},
+			usecase.UpdateTicketInput{Version: 1, StatusID: &newStatusID},
 		)
 		require.NoError(t, err)
 
@@ -465,7 +465,7 @@ func TestTicketUseCase_UpdateTicket_Notification(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{Assignee: entity.SetAssignee(adminID)},
+			usecase.UpdateTicketInput{Version: 1, Assignee: entity.SetAssignee(adminID)},
 		)
 		require.NoError(t, err)
 		require.Len(t, results, 1)
@@ -475,7 +475,7 @@ func TestTicketUseCase_UpdateTicket_Notification(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{Assignee: entity.ClearAssignee()},
+			usecase.UpdateTicketInput{Version: 2, Assignee: entity.ClearAssignee()},
 		)
 		require.NoError(t, err)
 		assert.Empty(t, results)
@@ -501,7 +501,7 @@ func TestTicketUseCase_UpdateTicket_Notification(t *testing.T) {
 			ctx,
 			ticketID,
 			adminID,
-			usecase.UpdateTicketInput{StatusID: &newStatusID},
+			usecase.UpdateTicketInput{Version: 1, StatusID: &newStatusID},
 		)
 		require.NoError(t, err)
 
@@ -527,7 +527,7 @@ func TestTicketUseCase_UpdateTicket_Notification(t *testing.T) {
 		sender := &recordingEmailSender{err: errors.New("smtp down")}
 		uc := newTicketUseCaseWith(&noopEventPublisher{}, newNotificationUseCase(sender))
 		detail, results, err := uc.UpdateTicket(
-			ctx, ticketID, adminID, usecase.UpdateTicketInput{StatusID: &newStatusID},
+			ctx, ticketID, adminID, usecase.UpdateTicketInput{Version: 1, StatusID: &newStatusID},
 		)
 		require.NoError(t, err)
 

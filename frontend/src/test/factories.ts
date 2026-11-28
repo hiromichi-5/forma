@@ -17,6 +17,9 @@ export function ticketSummary(overrides: Partial<TicketSummary> = {}): TicketSum
     assignee: null,
     submitted_at: `2026-10-${String(seq).padStart(2, "0")}T00:00:00Z`,
     created_at: "2026-10-01T00:00:00Z",
+    updated_at: "2026-10-01T00:00:00Z",
+    version: 1,
+    memo: "",
     ...overrides,
   }
 }

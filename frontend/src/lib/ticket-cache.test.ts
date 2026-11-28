@@ -1,6 +1,8 @@
+import { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
-import { placeTicket } from "@/lib/ticket-cache"
-import { ticketSummary } from "@/test/factories"
+import { applyTicketUpdate, placeTicket } from "@/lib/ticket-cache"
+import { queryKeys } from "@/queries/keys"
+import { ticketDetail, ticketSummary } from "@/test/factories"
 import type { ListTicketsResponse, TicketSummary } from "@/types"
 
 const at = (day: number, overrides: Partial<TicketSummary> = {}) =>
@@ -64,5 +66,28 @@ describe("placeTicket", () => {
     const t = at(3, { respondent_email: "foo@example.com" })
 
     expect(placeTicket(data, t, { statusIds: [], query: "bar" })).toBe(data)
+  })
+})
+
+describe("applyTicketUpdate", () => {
+  it("手元より古い version の更新は、遅れて届いたものとして反映しない", () => {
+    const client = new QueryClient()
+    const latest = ticketDetail({ version: 3, priority: "high" })
+    client.setQueryData(queryKeys.ticket(latest.id), latest)
+
+    applyTicketUpdate(client, { ...latest, version: 2, priority: "low" })
+
+    expect(client.getQueryData(queryKeys.ticket(latest.id))).toEqual(latest)
+  })
+
+  it("手元より新しい version の更新は反映する", () => {
+    const client = new QueryClient()
+    const current = ticketDetail({ version: 2, priority: "high" })
+    client.setQueryData(queryKeys.ticket(current.id), current)
+
+    const next = { ...current, version: 3, priority: "low" as const }
+    applyTicketUpdate(client, next)
+
+    expect(client.getQueryData(queryKeys.ticket(current.id))).toEqual(next)
   })
 })

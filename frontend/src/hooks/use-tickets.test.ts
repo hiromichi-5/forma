@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { apiClient } from "@/lib/api"
+import { toast, type Action } from "sonner"
+import { ApiError, apiClient } from "@/lib/api"
 import { useTicketActions } from "@/hooks/use-ticket-actions"
 import { useTicketList } from "@/hooks/use-ticket-list"
 import { useTicketStream } from "@/hooks/use-ticket-stream"
@@ -247,10 +248,76 @@ describe("useTicketActions", () => {
 
     await act(() => result.current.actions.resolvePendingNotification(true))
 
-    expect(updateTicket).toHaveBeenCalledWith(ticket.id, { status_id: DONE.id })
+    expect(updateTicket).toHaveBeenCalledWith(ticket.id, { status_id: DONE.id, version: 1 })
     expect(sendNotification).toHaveBeenCalledWith(ticket.id, { notification_type: "status_change" })
     expect(result.current.actions.pendingNotification).toBeNull()
     // 変更結果は取り直さずに一覧へ反映される。
     await waitFor(() => expect(result.current.list.tickets[0].status).toEqual(DONE))
+  })
+})
+
+describe("useTicketActions の同時更新", () => {
+  const conflict = new ApiError(409, { code: "TICKET_VERSION_CONFLICT" })
+
+  const setup = () => {
+    vi.spyOn(apiClient, "getNotificationSettings").mockResolvedValue({
+      settings: [],
+      email_collection_type: "VERIFIED",
+    })
+    return renderHook(
+      () => ({
+        list: useTicketList(FORM, { statusIds: [], query: "" }),
+        actions: useTicketActions(FORM),
+      }),
+      createQueryWrapper(),
+    )
+  }
+
+  it("競合したら最新の内容を反映し、トーストから最新の version で変更をやり直せる", async () => {
+    const ticket = ticketSummary({ status: OPEN, priority: "medium", version: 1 })
+    const latest = ticketDetail({ ...ticket, status: DONE, version: 2 })
+    vi.spyOn(apiClient, "getTickets").mockResolvedValue(page([ticket]))
+    vi.spyOn(apiClient, "getTicket").mockResolvedValue(latest)
+    const updateTicket = vi
+      .spyOn(apiClient, "updateTicket")
+      .mockRejectedValueOnce(conflict)
+      .mockResolvedValueOnce({
+        ...ticketDetail({ ...latest, priority: "high", version: 3 }),
+        notification_results: [],
+      })
+    const warning = vi.spyOn(toast, "warning")
+
+    const { result } = setup()
+    await waitFor(() => expect(result.current.list.tickets).toHaveLength(1))
+
+    await act(() => result.current.actions.updatePriority(ticket.id, "high"))
+
+    await waitFor(() => expect(result.current.list.tickets[0].status).toEqual(DONE))
+    expect(result.current.list.tickets[0].priority).toBe("medium")
+    expect(warning).toHaveBeenCalledTimes(1)
+    const action = warning.mock.calls[0][1]?.action as Action
+
+    act(() => action.onClick({} as React.MouseEvent<HTMLButtonElement>))
+
+    await waitFor(() => expect(result.current.list.tickets[0].priority).toBe("high"))
+    expect(updateTicket).toHaveBeenLastCalledWith(ticket.id, { priority: "high", version: 2 })
+  })
+
+  it("競合しても最新の内容に同じ変更が入っていれば、やり直しを促さない", async () => {
+    const ticket = ticketSummary({ status: OPEN, version: 1 })
+    vi.spyOn(apiClient, "getTickets").mockResolvedValue(page([ticket]))
+    vi.spyOn(apiClient, "getTicket").mockResolvedValue(
+      ticketDetail({ ...ticket, status: DONE, version: 2 }),
+    )
+    vi.spyOn(apiClient, "updateTicket").mockRejectedValue(conflict)
+    const warning = vi.spyOn(toast, "warning")
+
+    const { result } = setup()
+    await waitFor(() => expect(result.current.list.tickets).toHaveLength(1))
+
+    await act(() => result.current.actions.updateResponseStatus(ticket.id, DONE.id))
+
+    await waitFor(() => expect(result.current.list.tickets[0].status).toEqual(DONE))
+    expect(warning).not.toHaveBeenCalled()
   })
 })

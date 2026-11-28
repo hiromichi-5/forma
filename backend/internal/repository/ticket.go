@@ -42,6 +42,8 @@ type TicketRepository interface {
 	) (map[uuid.UUID]int64, error)
 	SummarizeByForms(ctx context.Context, formIDs []uuid.UUID) (map[uuid.UUID]TicketStats, error)
 
+	// Save は ticket.Version が DB の値と一致する場合だけ更新し、version を1進める。
+	// 一致しない場合は ErrConflict を返す。
 	Save(ctx context.Context, ticket entity.Ticket) error
 
 	CreateHistory(ctx context.Context, history entity.TicketHistory) (entity.TicketHistory, error)
