@@ -45,3 +45,11 @@ SET status = sqlc.arg(status),
     failure_reason = sqlc.narg(failure_reason),
     send_attempts = sqlc.arg(send_attempts)
 WHERE id = sqlc.arg(id);
+
+-- name: GetTicketMessageByResendEmailID :one
+SELECT id, ticket_id, direction, status, sender_user_id, sender_name,
+       from_address, to_address, subject, body_text, body_html,
+       message_id, resend_email_id, is_auto_reply, sender_mismatch,
+       attachments, failure_reason, send_attempts, created_at
+FROM ticket_messages
+WHERE resend_email_id = $1;

@@ -43,6 +43,8 @@ var routePermissions = map[string]routeSpec{
 	"POST /v1/auth/verify-email/resend":    {level: levelNoFormScope},
 	"POST /v1/auth/password-reset":         {level: levelNoFormScope},
 	"POST /v1/auth/password-reset/confirm": {level: levelNoFormScope},
+	// セッションではなく Resend の署名で検証するため、フォーム単位の認可は不要。
+	"POST /v1/webhooks/resend": {level: levelNoFormScope},
 
 	"GET /v1/me":            {level: levelNoFormScope},
 	"PATCH /v1/me":          {level: levelNoFormScope},

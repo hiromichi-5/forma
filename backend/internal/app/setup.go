@@ -26,6 +26,7 @@ type Deps struct {
 	Pool            *pgxpool.Pool
 	Fetcher         repository.FormFetcher
 	EmailSender     repository.EmailSender
+	WebhookVerifier repository.WebhookVerifier
 	FrontendBaseURL string
 	Message         usecase.MessageConfig
 }
@@ -133,6 +134,7 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 	syh := handler.NewSyncHandler(syncUC)
 	nh := handler.NewNotificationHandler(notificationUC)
 	msh := handler.NewMessageHandler(messageUC)
+	wh := handler.NewWebhookHandler(messageUC, deps.WebhookVerifier)
 
 	r.POST("/v1/auth/login", ah.PostV1AuthLogin)
 	r.POST("/v1/auth/signup", ah.PostV1AuthSignup)
@@ -141,6 +143,9 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 	r.POST("/v1/auth/verify-email/resend", ah.PostV1AuthVerifyEmailResend)
 	r.POST("/v1/auth/password-reset", ah.PostV1AuthPasswordReset)
 	r.POST("/v1/auth/password-reset/confirm", ah.PostV1AuthPasswordResetConfirm)
+
+	// Resend からの呼び出しはセッションを持たないため、認証の外に置き、署名で検証する。
+	r.POST("/v1/webhooks/resend", wh.PostV1WebhooksResend)
 
 	authed := r.Group("/v1")
 	authed.Use(middleware.SessionMiddleware(sessionRepo, cookieCfg.Name))

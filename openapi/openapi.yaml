@@ -1753,3 +1753,27 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/webhooks/resend:
+    post:
+      summary: Resend からのイベント受信
+      description: |
+        セッションによる認証は行わず、svix-id、svix-timestamp、svix-signature ヘッダの署名で検証する。
+        処理しなかったイベントにも200を返す。処理の途中で失敗した場合は500を返し、Resend の再送に任せる。
+      security: []
+      parameters:
+        - { in: header, name: svix-id, required: true, schema: { type: string } }
+        - { in: header, name: svix-timestamp, required: true, schema: { type: string } }
+        - { in: header, name: svix-signature, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Invalid signature
+        "500":
+          description: Processing failed

@@ -16,7 +16,7 @@ import (
 const (
 	MaxMessageBodyLength = 10000
 
-	messageIDTag = "forma_message_id"
+	MessageIDTag = "forma_message_id"
 )
 
 type MessageConfig struct {
@@ -146,6 +146,9 @@ func (uc *MessageUseCase) ResendMessage(
 		}
 		return true, m.StartResend()
 	})
+	if errors.Is(err, repository.ErrNotFound) {
+		return entity.TicketMessage{}, entity.NewError(entity.CodeResourceHidden)
+	}
 	if err != nil {
 		return entity.TicketMessage{}, err
 	}
@@ -187,7 +190,7 @@ func (uc *MessageUseCase) deliver(
 		FromName:       form.Title,
 		ReplyTo:        uc.replyAddress(ticket),
 		Headers:        entity.ThreadHeaders(earlier),
-		Tags:           map[string]string{messageIDTag: message.ID.String()},
+		Tags:           map[string]string{MessageIDTag: message.ID.String()},
 		IdempotencyKey: fmt.Sprintf("%s-%d", message.ID, message.SendAttempts),
 	})
 	if sendErr != nil {
@@ -222,9 +225,6 @@ func (uc *MessageUseCase) updateMessage(
 		var err error
 		message, err = repos.Message.GetByIDForUpdate(ctx, messageID)
 		if err != nil {
-			if errors.Is(err, repository.ErrNotFound) {
-				return entity.NewError(entity.CodeResourceHidden)
-			}
 			return err
 		}
 		changed, err := fn(&message)
@@ -258,4 +258,76 @@ func (uc *MessageUseCase) loadEditableTicket(
 
 func (uc *MessageUseCase) replyAddress(ticket entity.Ticket) string {
 	return "reply+" + ticket.ReplyToken + "@" + uc.config.InboundDomain
+}
+
+type DeliveryEventType string
+
+const (
+	DeliveryEventSent       DeliveryEventType = "email.sent"
+	DeliveryEventDelivered  DeliveryEventType = "email.delivered"
+	DeliveryEventBounced    DeliveryEventType = "email.bounced"
+	DeliveryEventFailed     DeliveryEventType = "email.failed"
+	DeliveryEventSuppressed DeliveryEventType = "email.suppressed"
+)
+
+const permanentBounce = "Permanent"
+
+type DeliveryEvent struct {
+	Type            DeliveryEventType
+	EmailID         string
+	MessageID       string
+	TaggedMessageID string
+	BounceType      string
+	Reason          string
+}
+
+// ApplyDeliveryEvent は配信状態のイベントを送信メッセージに反映する。
+// 対応するメッセージがないイベントは、認証メールや通知メールのものなので何もしない。
+func (uc *MessageUseCase) ApplyDeliveryEvent(ctx context.Context, ev DeliveryEvent) error {
+	messageID, ok, err := uc.findDeliveryTarget(ctx, ev)
+	if err != nil || !ok {
+		return err
+	}
+
+	_, err = uc.updateMessage(ctx, messageID, func(m *entity.TicketMessage) (bool, error) {
+		changed := m.RecordMessageID(ev.MessageID)
+		changed = m.RecordResendEmailID(ev.EmailID) || changed
+		switch ev.Type {
+		case DeliveryEventSent:
+			changed = m.MarkSent() || changed
+		case DeliveryEventDelivered:
+			changed = m.MarkDelivered() || changed
+		case DeliveryEventBounced:
+			if ev.BounceType == permanentBounce {
+				changed = m.MarkBounced(ev.Reason) || changed
+			}
+		case DeliveryEventFailed, DeliveryEventSuppressed:
+			changed = m.MarkFailed(ev.Reason) || changed
+		}
+		return changed, nil
+	})
+	if errors.Is(err, repository.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+func (uc *MessageUseCase) findDeliveryTarget(
+	ctx context.Context,
+	ev DeliveryEvent,
+) (uuid.UUID, bool, error) {
+	if id, err := uuid.Parse(ev.TaggedMessageID); err == nil {
+		return id, true, nil
+	}
+	if ev.EmailID == "" {
+		return uuid.Nil, false, nil
+	}
+	m, err := uc.messageRepo.GetByResendEmailID(ctx, ev.EmailID)
+	if errors.Is(err, repository.ErrNotFound) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return m.ID, true, nil
 }

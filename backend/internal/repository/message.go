@@ -10,6 +10,7 @@ import (
 type MessageRepository interface {
 	Create(ctx context.Context, message entity.TicketMessage) (entity.TicketMessage, error)
 	GetByID(ctx context.Context, id uuid.UUID) (entity.TicketMessage, error)
+	GetByResendEmailID(ctx context.Context, emailID string) (entity.TicketMessage, error)
 	// GetByIDForUpdate は行をロックして取得する。トランザクションの中で使う。
 	GetByIDForUpdate(ctx context.Context, id uuid.UUID) (entity.TicketMessage, error)
 	ListByTicket(ctx context.Context, ticketID uuid.UUID) ([]entity.TicketMessage, error)

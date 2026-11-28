@@ -93,6 +93,10 @@ func run() error {
 	if resendInboundDomain == "" {
 		return fmt.Errorf("RESEND_INBOUND_DOMAIN required")
 	}
+	resendWebhookSecret := viper.GetString("RESEND_WEBHOOK_SECRET")
+	if resendWebhookSecret == "" {
+		return fmt.Errorf("RESEND_WEBHOOK_SECRET required")
+	}
 
 	emailSender := resend.NewEmailSender(resendAPIKey, resendFrom, resendReplyTo)
 
@@ -108,6 +112,7 @@ func run() error {
 			Pool:            pool,
 			Fetcher:         fetcher,
 			EmailSender:     emailSender,
+			WebhookVerifier: resend.NewWebhookVerifier(resendWebhookSecret),
 			FrontendBaseURL: frontendBaseURL,
 			Message: usecase.MessageConfig{
 				FromAddress:   resendFrom,

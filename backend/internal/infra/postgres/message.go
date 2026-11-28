@@ -72,6 +72,17 @@ func (r *MessageRepository) GetByID(
 	return toTicketMessage(row)
 }
 
+func (r *MessageRepository) GetByResendEmailID(
+	ctx context.Context,
+	emailID string,
+) (entity.TicketMessage, error) {
+	row, err := r.q.GetTicketMessageByResendEmailID(ctx, toTextPtr(&emailID))
+	if err != nil {
+		return entity.TicketMessage{}, repoError(err)
+	}
+	return toTicketMessage(row)
+}
+
 func (r *MessageRepository) GetByIDForUpdate(
 	ctx context.Context,
 	id uuid.UUID,

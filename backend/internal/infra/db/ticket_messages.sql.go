@@ -128,6 +128,42 @@ func (q *Queries) GetTicketMessage(ctx context.Context, id pgtype.UUID) (TicketM
 	return i, err
 }
 
+const getTicketMessageByResendEmailID = `-- name: GetTicketMessageByResendEmailID :one
+SELECT id, ticket_id, direction, status, sender_user_id, sender_name,
+       from_address, to_address, subject, body_text, body_html,
+       message_id, resend_email_id, is_auto_reply, sender_mismatch,
+       attachments, failure_reason, send_attempts, created_at
+FROM ticket_messages
+WHERE resend_email_id = $1
+`
+
+func (q *Queries) GetTicketMessageByResendEmailID(ctx context.Context, resendEmailID pgtype.Text) (TicketMessage, error) {
+	row := q.db.QueryRow(ctx, getTicketMessageByResendEmailID, resendEmailID)
+	var i TicketMessage
+	err := row.Scan(
+		&i.ID,
+		&i.TicketID,
+		&i.Direction,
+		&i.Status,
+		&i.SenderUserID,
+		&i.SenderName,
+		&i.FromAddress,
+		&i.ToAddress,
+		&i.Subject,
+		&i.BodyText,
+		&i.BodyHtml,
+		&i.MessageID,
+		&i.ResendEmailID,
+		&i.IsAutoReply,
+		&i.SenderMismatch,
+		&i.Attachments,
+		&i.FailureReason,
+		&i.SendAttempts,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getTicketMessageForUpdate = `-- name: GetTicketMessageForUpdate :one
 SELECT id, ticket_id, direction, status, sender_user_id, sender_name,
        from_address, to_address, subject, body_text, body_html,

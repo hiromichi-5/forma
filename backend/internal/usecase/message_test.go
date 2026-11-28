@@ -11,6 +11,7 @@ import (
 	"github.com/hiromichi-5/forma/backend/internal/entity"
 	"github.com/hiromichi-5/forma/backend/internal/repository"
 	"github.com/hiromichi-5/forma/backend/internal/testutil"
+	"github.com/hiromichi-5/forma/backend/internal/usecase"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -296,5 +297,88 @@ func TestMessageUseCase_ListMessages(t *testing.T) {
 
 		_, err := newMessageUseCase(&messageEmailSender{}).ListMessages(ctx, f.ticketID, outsiderID)
 		requireCode(t, err, entity.CodeResourceHidden)
+	})
+}
+
+func TestMessageUseCase_ApplyDeliveryEvent(t *testing.T) {
+	t.Run("正常系: タグのないイベントは Resend のメールの ID で照合し、message_id を保存すること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		uc := newMessageUseCase(&messageEmailSender{})
+		msg, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		err = uc.ApplyDeliveryEvent(ctx, usecase.DeliveryEvent{
+			Type:      usecase.DeliveryEventSent,
+			EmailID:   *msg.ResendEmailID,
+			MessageID: "<sent@example.com>",
+		})
+		require.NoError(t, err)
+
+		stored, err := newMessageRepo().GetByID(ctx, msg.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored.MessageID)
+		assert.Equal(t, "<sent@example.com>", *stored.MessageID)
+	})
+
+	t.Run("正常系: 送信の応答より先に届いたイベントでも、タグで照合して Resend のメールの ID を保存すること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		messageID := testutil.CreateFailedMessage(t, ctx, testPool, f.ticketID)
+		_, err := testPool.Exec(
+			ctx,
+			`UPDATE ticket_messages SET status = 'sending', failure_reason = NULL WHERE id = $1`,
+			messageID,
+		)
+		require.NoError(t, err)
+
+		err = newMessageUseCase(
+			&messageEmailSender{},
+		).ApplyDeliveryEvent(ctx, usecase.DeliveryEvent{
+			Type:            usecase.DeliveryEventDelivered,
+			EmailID:         "resend-early",
+			TaggedMessageID: messageID.String(),
+		})
+		require.NoError(t, err)
+
+		stored, err := newMessageRepo().GetByID(ctx, messageID)
+		require.NoError(t, err)
+		assert.Equal(t, entity.MessageStatusDelivered, stored.Status)
+		require.NotNil(t, stored.ResendEmailID)
+		assert.Equal(t, "resend-early", *stored.ResendEmailID)
+	})
+
+	t.Run("正常系: email.suppressed で failed になり、理由を保存すること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		uc := newMessageUseCase(&messageEmailSender{})
+		msg, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		err = uc.ApplyDeliveryEvent(ctx, usecase.DeliveryEvent{
+			Type:            usecase.DeliveryEventSuppressed,
+			TaggedMessageID: msg.ID.String(),
+			Reason:          "OnAccountSuppressionList",
+		})
+		require.NoError(t, err)
+
+		stored, err := newMessageRepo().GetByID(ctx, msg.ID)
+		require.NoError(t, err)
+		assert.Equal(t, entity.MessageStatusFailed, stored.Status)
+		require.NotNil(t, stored.FailureReason)
+		assert.Equal(t, "OnAccountSuppressionList", *stored.FailureReason)
+	})
+
+	t.Run("準正常系: 対応するメッセージがないイベントは何もせずエラーにしないこと", func(t *testing.T) {
+		ctx := context.Background()
+		setupMessageFixture(t)
+		uc := newMessageUseCase(&messageEmailSender{})
+
+		require.NoError(t, uc.ApplyDeliveryEvent(ctx, usecase.DeliveryEvent{
+			Type: usecase.DeliveryEventDelivered, EmailID: "resend-notification",
+		}))
+		require.NoError(t, uc.ApplyDeliveryEvent(ctx, usecase.DeliveryEvent{
+			Type: usecase.DeliveryEventDelivered, TaggedMessageID: uuid.NewString(),
+		}))
 	})
 }

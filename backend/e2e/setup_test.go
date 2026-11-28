@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/hiromichi-5/forma/backend/internal/app"
+	"github.com/hiromichi-5/forma/backend/internal/infra/resend"
 	"github.com/hiromichi-5/forma/backend/internal/repository"
 	"github.com/hiromichi-5/forma/backend/internal/testutil"
 	"github.com/hiromichi-5/forma/backend/internal/usecase"
@@ -42,6 +43,7 @@ func TestMain(m *testing.M) {
 			Pool:            pool,
 			Fetcher:         mockFetcher,
 			EmailSender:     mockEmailSender,
+			WebhookVerifier: resend.NewWebhookVerifier(testWebhookSecret),
 			FrontendBaseURL: "http://localhost:5173",
 			Message: usecase.MessageConfig{
 				FromAddress:   "no-reply@example.com",
