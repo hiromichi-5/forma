@@ -53,6 +53,94 @@ func (ns NullFormRole) Value() (driver.Value, error) {
 	return string(ns.FormRole), nil
 }
 
+type MessageDirection string
+
+const (
+	MessageDirectionOutbound MessageDirection = "outbound"
+	MessageDirectionInbound  MessageDirection = "inbound"
+)
+
+func (e *MessageDirection) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MessageDirection(s)
+	case string:
+		*e = MessageDirection(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MessageDirection: %T", src)
+	}
+	return nil
+}
+
+type NullMessageDirection struct {
+	MessageDirection MessageDirection `json:"message_direction"`
+	Valid            bool             `json:"valid"` // Valid is true if MessageDirection is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMessageDirection) Scan(value interface{}) error {
+	if value == nil {
+		ns.MessageDirection, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MessageDirection.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMessageDirection) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MessageDirection), nil
+}
+
+type MessageStatus string
+
+const (
+	MessageStatusSending   MessageStatus = "sending"
+	MessageStatusSent      MessageStatus = "sent"
+	MessageStatusDelivered MessageStatus = "delivered"
+	MessageStatusFailed    MessageStatus = "failed"
+	MessageStatusBounced   MessageStatus = "bounced"
+	MessageStatusReceived  MessageStatus = "received"
+)
+
+func (e *MessageStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MessageStatus(s)
+	case string:
+		*e = MessageStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MessageStatus: %T", src)
+	}
+	return nil
+}
+
+type NullMessageStatus struct {
+	MessageStatus MessageStatus `json:"message_status"`
+	Valid         bool          `json:"valid"` // Valid is true if MessageStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMessageStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.MessageStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MessageStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMessageStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MessageStatus), nil
+}
+
 type NotificationMode string
 
 const (
@@ -277,6 +365,8 @@ type Ticket struct {
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	Version         int32              `json:"version"`
 	Memo            string             `json:"memo"`
+	ReplyToken      string             `json:"reply_token"`
+	AwaitingReply   bool               `json:"awaiting_reply"`
 }
 
 type TicketHistory struct {
@@ -288,6 +378,28 @@ type TicketHistory struct {
 	OldValue      pgtype.Text        `json:"old_value"`
 	NewValue      pgtype.Text        `json:"new_value"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type TicketMessage struct {
+	ID             pgtype.UUID        `json:"id"`
+	TicketID       pgtype.UUID        `json:"ticket_id"`
+	Direction      string             `json:"direction"`
+	Status         string             `json:"status"`
+	SenderUserID   pgtype.UUID        `json:"sender_user_id"`
+	SenderName     string             `json:"sender_name"`
+	FromAddress    string             `json:"from_address"`
+	ToAddress      string             `json:"to_address"`
+	Subject        string             `json:"subject"`
+	BodyText       string             `json:"body_text"`
+	BodyHtml       pgtype.Text        `json:"body_html"`
+	MessageID      pgtype.Text        `json:"message_id"`
+	ResendEmailID  pgtype.Text        `json:"resend_email_id"`
+	IsAutoReply    bool               `json:"is_auto_reply"`
+	SenderMismatch bool               `json:"sender_mismatch"`
+	Attachments    []byte             `json:"attachments"`
+	FailureReason  pgtype.Text        `json:"failure_reason"`
+	SendAttempts   int32              `json:"send_attempts"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type TicketNotification struct {

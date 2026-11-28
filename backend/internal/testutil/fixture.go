@@ -230,9 +230,9 @@ func CreateTicketWithRespondent(
 	ticketID := uuid.New()
 	now := time.Now()
 	_, err := pool.Exec(ctx, `
-		INSERT INTO tickets (id, form_id, response_id, respondent_email, answers, status_id, priority, submitted_at, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 'medium', $7, $8)
-	`, ticketID, formID, responseID, email, []byte(`{}`), statusID, now, now)
+		INSERT INTO tickets (id, form_id, response_id, respondent_email, answers, status_id, priority, submitted_at, created_at, reply_token)
+		VALUES ($1, $2, $3, $4, $5, $6, 'medium', $7, $8, $9)
+	`, ticketID, formID, responseID, email, []byte(`{}`), statusID, now, now, entity.NewReplyToken())
 	if err != nil {
 		t.Fatalf("insert ticket: %v", err)
 	}

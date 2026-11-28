@@ -33,6 +33,7 @@ func (r *TicketRepository) Create(ctx context.Context, ticket entity.Ticket) (bo
 		AssigneeID:      toNullUUID(ticket.AssigneeID),
 		Priority:        string(ticket.Priority),
 		SubmittedAt:     toTimestamptz(ticket.SubmittedAt),
+		ReplyToken:      ticket.ReplyToken,
 	})
 	if err != nil {
 		return false, err
@@ -202,6 +203,8 @@ func toTicket(row db.Ticket) entity.Ticket {
 		UpdatedAt:       fromTimestamptz(row.UpdatedAt),
 		Version:         row.Version,
 		Memo:            row.Memo,
+		ReplyToken:      row.ReplyToken,
+		AwaitingReply:   row.AwaitingReply,
 	}
 }
 

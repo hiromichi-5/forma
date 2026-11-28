@@ -110,6 +110,7 @@ func (uc *SyncUseCase) SyncFormOnce(
 			StatusID:        defaultStatus.ID,
 			Priority:        entity.PriorityMedium,
 			SubmittedAt:     r.SubmittedAt,
+			ReplyToken:      entity.NewReplyToken(),
 		})
 		if e != nil {
 			return 0, time.Time{}, e

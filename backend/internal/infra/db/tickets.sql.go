@@ -63,8 +63,8 @@ func (q *Queries) CountTicketsGroupByStatus(ctx context.Context, arg CountTicket
 }
 
 const createTicket = `-- name: CreateTicket :execrows
-INSERT INTO tickets (id, form_id, response_id, respondent_email, answers, status_id, assignee_id, priority, submitted_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO tickets (id, form_id, response_id, respondent_email, answers, status_id, assignee_id, priority, submitted_at, reply_token)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (form_id, response_id) DO NOTHING
 `
 
@@ -78,6 +78,7 @@ type CreateTicketParams struct {
 	AssigneeID      pgtype.UUID        `json:"assignee_id"`
 	Priority        string             `json:"priority"`
 	SubmittedAt     pgtype.Timestamptz `json:"submitted_at"`
+	ReplyToken      string             `json:"reply_token"`
 }
 
 func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (int64, error) {
@@ -91,6 +92,7 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (int
 		arg.AssigneeID,
 		arg.Priority,
 		arg.SubmittedAt,
+		arg.ReplyToken,
 	)
 	if err != nil {
 		return 0, err
@@ -101,7 +103,7 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (int
 const getTicket = `-- name: GetTicket :one
 SELECT id, form_id, response_id, respondent_email, answers,
        status_id, assignee_id, priority, submitted_at, created_at,
-       updated_at, version, memo
+       updated_at, version, memo, reply_token, awaiting_reply
 FROM tickets
 WHERE id = $1
 `
@@ -123,6 +125,8 @@ func (q *Queries) GetTicket(ctx context.Context, id pgtype.UUID) (Ticket, error)
 		&i.UpdatedAt,
 		&i.Version,
 		&i.Memo,
+		&i.ReplyToken,
+		&i.AwaitingReply,
 	)
 	return i, err
 }
@@ -130,7 +134,7 @@ func (q *Queries) GetTicket(ctx context.Context, id pgtype.UUID) (Ticket, error)
 const listTickets = `-- name: ListTickets :many
 SELECT id, form_id, response_id, respondent_email, answers,
        status_id, assignee_id, priority, submitted_at, created_at,
-       updated_at, version, memo
+       updated_at, version, memo, reply_token, awaiting_reply
 FROM tickets
 WHERE form_id = $1
   AND (COALESCE(cardinality($2::uuid[]), 0) = 0 OR status_id = ANY($2::uuid[]))
@@ -180,6 +184,8 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Tic
 			&i.UpdatedAt,
 			&i.Version,
 			&i.Memo,
+			&i.ReplyToken,
+			&i.AwaitingReply,
 		); err != nil {
 			return nil, err
 		}
