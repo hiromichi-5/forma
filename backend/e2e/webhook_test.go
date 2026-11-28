@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/hiromichi-5/forma/backend/internal/repository"
 	"github.com/hiromichi-5/forma/backend/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -139,6 +140,41 @@ func TestWebhookScenario(t *testing.T) {
 		}), testWebhookSecret)
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "bounced", messageStatus(t))
+	})
+
+	t.Run("email.received を受け取ると、回答者の返信がタイムラインに加わり、返信ありになること", func(t *testing.T) {
+		var token string
+		require.NoError(t, testPool.QueryRow(ctx,
+			`SELECT reply_token FROM tickets WHERE id = $1`, ticketID).Scan(&token))
+		mockInbound.Set(repository.ReceivedEmail{
+			ID:      "inbound-1",
+			From:    "respondent@example.com",
+			To:      []string{"reply+" + token + "@reply.example.com"},
+			Subject: "Re: 【問い合わせ】ご回答について",
+			Text:    "承知しました。",
+			Headers: map[string]string{"from": "山田太郎 <respondent@example.com>"},
+		})
+
+		resp := postWebhook(t, map[string]any{
+			"type": "email.received",
+			"data": map[string]any{"email_id": "inbound-1"},
+		}, testWebhookSecret)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+		resp = get(t, client, fmt.Sprintf("/v1/tickets/%s/messages", ticketID))
+		var body struct {
+			Messages []map[string]any `json:"messages"`
+		}
+		readJSON(t, resp, &body)
+		require.Len(t, body.Messages, 2)
+		assert.Equal(t, "inbound", body.Messages[1]["direction"])
+		assert.Equal(t, "山田太郎", body.Messages[1]["sender_name"])
+		assert.Equal(t, "承知しました。", body.Messages[1]["body"])
+
+		resp = get(t, client, fmt.Sprintf("/v1/tickets/%s", ticketID))
+		var ticket map[string]any
+		readJSON(t, resp, &ticket)
+		assert.Equal(t, true, ticket["awaiting_reply"])
 	})
 
 	t.Run("対応するメッセージがないイベントと、対象外のイベントは 200 で無視すること", func(t *testing.T) {

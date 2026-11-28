@@ -113,6 +113,17 @@ func (r *MessageRepository) ListByTicket(
 	return result, nil
 }
 
+func (r *MessageRepository) FindTicketIDByMessageIDs(
+	ctx context.Context,
+	messageIDs []string,
+) (uuid.UUID, error) {
+	id, err := r.q.FindTicketIDByMessageIDs(ctx, messageIDs)
+	if err != nil {
+		return uuid.Nil, repoError(err)
+	}
+	return fromUUID(id), nil
+}
+
 func (r *MessageRepository) SaveDelivery(ctx context.Context, m entity.TicketMessage) error {
 	return r.q.UpdateTicketMessageDelivery(ctx, db.UpdateTicketMessageDeliveryParams{
 		ID:            toUUID(m.ID),

@@ -14,8 +14,11 @@ import (
 
 const maxWebhookBodyBytes = 1 << 20
 
+const eventEmailReceived = "email.received"
+
 type WebhookUseCase interface {
 	ApplyDeliveryEvent(ctx context.Context, ev usecase.DeliveryEvent) error
+	ReceiveEmail(ctx context.Context, emailID string) error
 }
 
 type WebhookHandler struct {
@@ -92,6 +95,20 @@ func (h *WebhookHandler) PostV1WebhooksResend(c *gin.Context) {
 		}
 		if err := h.uc.ApplyDeliveryEvent(c, toDeliveryEvent(t, data)); err != nil {
 			log.Error("webhook delivery event failed", "type", t, "error", err)
+			c.Status(http.StatusInternalServerError)
+			return
+		}
+	case eventEmailReceived:
+		var data struct {
+			EmailID string `json:"email_id"`
+		}
+		if err := json.Unmarshal(envelope.Data, &data); err != nil || data.EmailID == "" {
+			log.Warn("webhook received data is invalid", "error", err)
+			c.Status(http.StatusOK)
+			return
+		}
+		if err := h.uc.ReceiveEmail(c, data.EmailID); err != nil {
+			log.Error("webhook inbound email failed", "resend_email_id", data.EmailID, "error", err)
 			c.Status(http.StatusInternalServerError)
 			return
 		}

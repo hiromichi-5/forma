@@ -27,6 +27,7 @@ type Deps struct {
 	Fetcher         repository.FormFetcher
 	EmailSender     repository.EmailSender
 	WebhookVerifier repository.WebhookVerifier
+	InboundFetcher  repository.InboundEmailFetcher
 	FrontendBaseURL string
 	Message         usecase.MessageConfig
 }
@@ -112,6 +113,7 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 		ticketRepo, formRepo, userRepo, messageRepo, authz,
 		postgres.NewMessageUoW(deps.Pool),
 		deps.EmailSender,
+		deps.InboundFetcher,
 		deps.Message,
 	)
 

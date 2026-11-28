@@ -131,6 +131,37 @@ func (q *Queries) GetTicket(ctx context.Context, id pgtype.UUID) (Ticket, error)
 	return i, err
 }
 
+const getTicketByReplyToken = `-- name: GetTicketByReplyToken :one
+SELECT id, form_id, response_id, respondent_email, answers,
+       status_id, assignee_id, priority, submitted_at, created_at,
+       updated_at, version, memo, reply_token, awaiting_reply
+FROM tickets
+WHERE reply_token = $1
+`
+
+func (q *Queries) GetTicketByReplyToken(ctx context.Context, replyToken string) (Ticket, error) {
+	row := q.db.QueryRow(ctx, getTicketByReplyToken, replyToken)
+	var i Ticket
+	err := row.Scan(
+		&i.ID,
+		&i.FormID,
+		&i.ResponseID,
+		&i.RespondentEmail,
+		&i.Answers,
+		&i.StatusID,
+		&i.AssigneeID,
+		&i.Priority,
+		&i.SubmittedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Version,
+		&i.Memo,
+		&i.ReplyToken,
+		&i.AwaitingReply,
+	)
+	return i, err
+}
+
 const listTickets = `-- name: ListTickets :many
 SELECT id, form_id, response_id, respondent_email, answers,
        status_id, assignee_id, priority, submitted_at, created_at,

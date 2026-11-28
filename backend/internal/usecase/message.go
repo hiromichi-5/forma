@@ -32,6 +32,7 @@ type MessageUseCase struct {
 	authz       *Authorizer
 	uow         repository.UnitOfWork[repository.MessageRepos]
 	emailSender repository.EmailSender
+	fetcher     repository.InboundEmailFetcher
 	config      MessageConfig
 }
 
@@ -43,6 +44,7 @@ func NewMessageUseCase(
 	authz *Authorizer,
 	uow repository.UnitOfWork[repository.MessageRepos],
 	emailSender repository.EmailSender,
+	fetcher repository.InboundEmailFetcher,
 	config MessageConfig,
 ) *MessageUseCase {
 	return &MessageUseCase{
@@ -53,6 +55,7 @@ func NewMessageUseCase(
 		authz:       authz,
 		uow:         uow,
 		emailSender: emailSender,
+		fetcher:     fetcher,
 		config:      config,
 	}
 }

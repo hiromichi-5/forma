@@ -57,3 +57,10 @@ UPDATE tickets
 SET awaiting_reply = sqlc.arg(awaiting_reply)
 WHERE id = sqlc.arg(id)
   AND awaiting_reply <> sqlc.arg(awaiting_reply);
+
+-- name: GetTicketByReplyToken :one
+SELECT id, form_id, response_id, respondent_email, answers,
+       status_id, assignee_id, priority, submitted_at, created_at,
+       updated_at, version, memo, reply_token, awaiting_reply
+FROM tickets
+WHERE reply_token = $1;

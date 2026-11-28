@@ -382,3 +382,201 @@ func TestMessageUseCase_ApplyDeliveryEvent(t *testing.T) {
 		}))
 	})
 }
+
+func receivedEmail(
+	to string,
+	overrides func(e *repository.ReceivedEmail),
+) repository.ReceivedEmail {
+	const id = "in-1"
+	e := repository.ReceivedEmail{
+		ID:        id,
+		From:      "respondent@example.com",
+		To:        []string{to},
+		Subject:   "Re: 【問い合わせ】ご回答について",
+		Text:      "明日の午後でお願いします。",
+		Headers:   map[string]string{"from": `"山田太郎" <respondent@example.com>`},
+		MessageID: "<" + id + "@mail.gmail.com>",
+		Attachments: []repository.ReceivedAttachment{
+			{Filename: "photo.jpg", ContentType: "image/jpeg", Size: 204800},
+		},
+	}
+	if overrides != nil {
+		overrides(&e)
+	}
+	return e
+}
+
+func replyAddressOf(t *testing.T, ctx context.Context, ticketID uuid.UUID) string {
+	t.Helper()
+	return "reply+" + replyTokenOf(t, ctx, ticketID) + "@" + testInboundDomain
+}
+
+func TestMessageUseCase_ReceiveEmail(t *testing.T) {
+	t.Run("正常系: 返信用アドレス宛のメールをチケットに保存し、awaiting_reply を立てること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		to := replyAddressOf(t, ctx, f.ticketID)
+		fetcher := &mockInboundFetcher{emails: map[string]repository.ReceivedEmail{
+			"in-1": receivedEmail(to, nil),
+		}}
+
+		require.NoError(
+			t,
+			newMessageUseCaseWith(&messageEmailSender{}, fetcher).ReceiveEmail(ctx, "in-1"),
+		)
+
+		messages, err := newMessageRepo().ListByTicket(ctx, f.ticketID)
+		require.NoError(t, err)
+		require.Len(t, messages, 1)
+		m := messages[0]
+		assert.Equal(t, entity.MessageDirectionInbound, m.Direction)
+		assert.Equal(t, entity.MessageStatusReceived, m.Status)
+		assert.Equal(t, "山田太郎", m.SenderName)
+		assert.Equal(t, "respondent@example.com", m.FromAddress)
+		assert.Equal(t, to, m.ToAddress)
+		assert.Equal(t, "明日の午後でお願いします。", m.BodyText)
+		assert.False(t, m.IsAutoReply)
+		assert.False(t, m.SenderMismatch)
+		assert.Equal(t, []entity.MessageAttachment{
+			{Filename: "photo.jpg", ContentType: "image/jpeg", Size: 204800},
+		}, m.Attachments)
+		require.NotNil(t, m.ResendEmailID)
+		assert.Equal(t, "in-1", *m.ResendEmailID)
+		assert.True(t, awaitingReplyOf(t, ctx, f.ticketID))
+	})
+
+	t.Run("正常系: 自動返信は保存するが、awaiting_reply は変えないこと", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		fetcher := &mockInboundFetcher{emails: map[string]repository.ReceivedEmail{
+			"in-1": receivedEmail(
+				replyAddressOf(t, ctx, f.ticketID),
+				func(e *repository.ReceivedEmail) {
+					e.Headers["auto-submitted"] = "auto-replied"
+				},
+			),
+		}}
+
+		require.NoError(
+			t,
+			newMessageUseCaseWith(&messageEmailSender{}, fetcher).ReceiveEmail(ctx, "in-1"),
+		)
+
+		messages, err := newMessageRepo().ListByTicket(ctx, f.ticketID)
+		require.NoError(t, err)
+		require.Len(t, messages, 1)
+		assert.True(t, messages[0].IsAutoReply)
+		assert.False(t, awaitingReplyOf(t, ctx, f.ticketID))
+	})
+
+	t.Run("正常系: 回答者と違うアドレスからの返信は sender_mismatch を立てて保存すること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		fetcher := &mockInboundFetcher{emails: map[string]repository.ReceivedEmail{
+			"in-1": receivedEmail(
+				replyAddressOf(t, ctx, f.ticketID),
+				func(e *repository.ReceivedEmail) {
+					e.From = "work@example.org"
+					e.Headers["from"] = "work@example.org"
+				},
+			),
+		}}
+
+		require.NoError(
+			t,
+			newMessageUseCaseWith(&messageEmailSender{}, fetcher).ReceiveEmail(ctx, "in-1"),
+		)
+
+		messages, err := newMessageRepo().ListByTicket(ctx, f.ticketID)
+		require.NoError(t, err)
+		require.Len(t, messages, 1)
+		assert.True(t, messages[0].SenderMismatch)
+	})
+
+	t.Run("正常系: 宛先で特定できなくても、In-Reply-To でチケットを特定すること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		uc := newMessageUseCase(&messageEmailSender{})
+		sent, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+		setMessageID(t, ctx, sent.ID, "<sent@ses.example.com>")
+
+		fetcher := &mockInboundFetcher{emails: map[string]repository.ReceivedEmail{
+			"in-1": receivedEmail(
+				"unknown@"+testInboundDomain,
+				func(e *repository.ReceivedEmail) {
+					e.Headers["in-reply-to"] = "<sent@ses.example.com>"
+				},
+			),
+		}}
+		require.NoError(
+			t,
+			newMessageUseCaseWith(&messageEmailSender{}, fetcher).ReceiveEmail(ctx, "in-1"),
+		)
+
+		messages, err := newMessageRepo().ListByTicket(ctx, f.ticketID)
+		require.NoError(t, err)
+		require.Len(t, messages, 2)
+		assert.Equal(t, entity.MessageDirectionInbound, messages[1].Direction)
+	})
+
+	t.Run("準正常系: 同じメールの Webhook が重複しても、1件だけ保存すること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		fetcher := &mockInboundFetcher{emails: map[string]repository.ReceivedEmail{
+			"in-1": receivedEmail(replyAddressOf(t, ctx, f.ticketID), nil),
+		}}
+		uc := newMessageUseCaseWith(&messageEmailSender{}, fetcher)
+
+		require.NoError(t, uc.ReceiveEmail(ctx, "in-1"))
+		require.NoError(t, uc.ReceiveEmail(ctx, "in-1"))
+
+		messages, err := newMessageRepo().ListByTicket(ctx, f.ticketID)
+		require.NoError(t, err)
+		assert.Len(t, messages, 1)
+		assert.Equal(t, 1, fetcher.calls)
+	})
+
+	t.Run("準正常系: チケットを特定できないメールは保存せず、エラーにしないこと", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		fetcher := &mockInboundFetcher{emails: map[string]repository.ReceivedEmail{
+			"in-1": receivedEmail(
+				"reply+ffffffffffffffffffffffffffffffff@"+testInboundDomain,
+				nil,
+			),
+		}}
+
+		require.NoError(
+			t,
+			newMessageUseCaseWith(&messageEmailSender{}, fetcher).ReceiveEmail(ctx, "in-1"),
+		)
+
+		messages, err := newMessageRepo().ListByTicket(ctx, f.ticketID)
+		require.NoError(t, err)
+		assert.Empty(t, messages)
+	})
+
+	t.Run("準正常系: 自分の送信元アドレスからのメールは保存しないこと", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		fetcher := &mockInboundFetcher{emails: map[string]repository.ReceivedEmail{
+			"in-1": receivedEmail(
+				replyAddressOf(t, ctx, f.ticketID),
+				func(e *repository.ReceivedEmail) {
+					e.From = strings.ToUpper(testFromAddress)
+					e.Headers["from"] = "問い合わせ <" + testFromAddress + ">"
+				},
+			),
+		}}
+
+		require.NoError(
+			t,
+			newMessageUseCaseWith(&messageEmailSender{}, fetcher).ReceiveEmail(ctx, "in-1"),
+		)
+
+		messages, err := newMessageRepo().ListByTicket(ctx, f.ticketID)
+		require.NoError(t, err)
+		assert.Empty(t, messages)
+	})
+}

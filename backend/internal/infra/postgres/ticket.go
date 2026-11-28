@@ -49,6 +49,17 @@ func (r *TicketRepository) GetByID(ctx context.Context, id uuid.UUID) (entity.Ti
 	return toTicket(row), nil
 }
 
+func (r *TicketRepository) GetByReplyToken(
+	ctx context.Context,
+	token string,
+) (entity.Ticket, error) {
+	row, err := r.q.GetTicketByReplyToken(ctx, token)
+	if err != nil {
+		return entity.Ticket{}, repoError(err)
+	}
+	return toTicket(row), nil
+}
+
 func (r *TicketRepository) List(
 	ctx context.Context,
 	filter repository.TicketFilter,

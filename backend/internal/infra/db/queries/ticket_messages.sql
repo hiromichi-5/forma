@@ -53,3 +53,10 @@ SELECT id, ticket_id, direction, status, sender_user_id, sender_name,
        attachments, failure_reason, send_attempts, created_at
 FROM ticket_messages
 WHERE resend_email_id = $1;
+
+-- name: FindTicketIDByMessageIDs :one
+SELECT ticket_id
+FROM ticket_messages
+WHERE message_id = ANY(sqlc.arg(message_ids)::text[])
+ORDER BY created_at DESC
+LIMIT 1;

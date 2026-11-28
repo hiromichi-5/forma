@@ -148,12 +148,37 @@ const (
 )
 
 func newMessageUseCase(sender repository.EmailSender) *usecase.MessageUseCase {
+	return newMessageUseCaseWith(sender, &mockInboundFetcher{})
+}
+
+func newMessageUseCaseWith(
+	sender repository.EmailSender,
+	fetcher repository.InboundEmailFetcher,
+) *usecase.MessageUseCase {
 	return usecase.NewMessageUseCase(
 		newTicketRepo(), newFormRepo(), newUserRepo(), newMessageRepo(), newAuthorizer(),
 		postgres.NewMessageUoW(testPool),
 		sender,
+		fetcher,
 		usecase.MessageConfig{FromAddress: testFromAddress, InboundDomain: testInboundDomain},
 	)
+}
+
+type mockInboundFetcher struct {
+	emails map[string]repository.ReceivedEmail
+	calls  int
+}
+
+func (m *mockInboundFetcher) GetReceivedEmail(
+	_ context.Context,
+	emailID string,
+) (repository.ReceivedEmail, error) {
+	m.calls++
+	email, ok := m.emails[emailID]
+	if !ok {
+		return repository.ReceivedEmail{}, repository.ErrNotFound
+	}
+	return email, nil
 }
 
 func newSyncUseCase(fetcher repository.FormFetcher) *usecase.SyncUseCase {

@@ -113,6 +113,7 @@ func run() error {
 			Fetcher:         fetcher,
 			EmailSender:     emailSender,
 			WebhookVerifier: resend.NewWebhookVerifier(resendWebhookSecret),
+			InboundFetcher:  resend.NewInboundEmailFetcher(resendAPIKey),
 			FrontendBaseURL: frontendBaseURL,
 			Message: usecase.MessageConfig{
 				FromAddress:   resendFrom,

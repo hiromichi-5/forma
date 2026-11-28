@@ -28,6 +28,7 @@ var (
 	testRouter      *gin.Engine
 	mockFetcher     *MockFormFetcher
 	mockEmailSender *MockEmailSender
+	mockInbound     *MockInboundFetcher
 )
 
 func TestMain(m *testing.M) {
@@ -38,12 +39,14 @@ func TestMain(m *testing.M) {
 
 	mockFetcher = &MockFormFetcher{}
 	mockEmailSender = &MockEmailSender{}
+	mockInbound = &MockInboundFetcher{}
 	testRouter = app.NewRouter(
 		app.Deps{
 			Pool:            pool,
 			Fetcher:         mockFetcher,
 			EmailSender:     mockEmailSender,
 			WebhookVerifier: resend.NewWebhookVerifier(testWebhookSecret),
+			InboundFetcher:  mockInbound,
 			FrontendBaseURL: "http://localhost:5173",
 			Message: usecase.MessageConfig{
 				FromAddress:   "no-reply@example.com",
@@ -210,4 +213,31 @@ func readJSON(t *testing.T, resp *http.Response, v any) {
 	b, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(b, v))
+}
+
+type MockInboundFetcher struct {
+	mu     sync.Mutex
+	emails map[string]repository.ReceivedEmail
+}
+
+func (m *MockInboundFetcher) Set(email repository.ReceivedEmail) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.emails == nil {
+		m.emails = map[string]repository.ReceivedEmail{}
+	}
+	m.emails[email.ID] = email
+}
+
+func (m *MockInboundFetcher) GetReceivedEmail(
+	_ context.Context,
+	emailID string,
+) (repository.ReceivedEmail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	email, ok := m.emails[emailID]
+	if !ok {
+		return repository.ReceivedEmail{}, repository.ErrNotFound
+	}
+	return email, nil
 }

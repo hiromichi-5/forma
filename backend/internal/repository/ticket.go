@@ -29,6 +29,7 @@ type TicketRepository interface {
 	// 既存の (form_id, response_id) と重複した場合は false を返す。
 	Create(ctx context.Context, ticket entity.Ticket) (bool, error)
 	GetByID(ctx context.Context, id uuid.UUID) (entity.Ticket, error)
+	GetByReplyToken(ctx context.Context, token string) (entity.Ticket, error)
 	List(
 		ctx context.Context,
 		filter TicketFilter,

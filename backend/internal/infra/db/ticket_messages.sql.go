@@ -92,6 +92,21 @@ func (q *Queries) CreateTicketMessage(ctx context.Context, arg CreateTicketMessa
 	return i, err
 }
 
+const findTicketIDByMessageIDs = `-- name: FindTicketIDByMessageIDs :one
+SELECT ticket_id
+FROM ticket_messages
+WHERE message_id = ANY($1::text[])
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+func (q *Queries) FindTicketIDByMessageIDs(ctx context.Context, messageIds []string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, findTicketIDByMessageIDs, messageIds)
+	var ticket_id pgtype.UUID
+	err := row.Scan(&ticket_id)
+	return ticket_id, err
+}
+
 const getTicketMessage = `-- name: GetTicketMessage :one
 SELECT id, ticket_id, direction, status, sender_user_id, sender_name,
        from_address, to_address, subject, body_text, body_html,
