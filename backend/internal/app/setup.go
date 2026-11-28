@@ -114,6 +114,7 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 		postgres.NewMessageUoW(deps.Pool),
 		deps.EmailSender,
 		deps.InboundFetcher,
+		hub,
 		deps.Message,
 	)
 
@@ -132,7 +133,7 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 	sh := handler.NewStatusHandler(statusUC)
 	tkh := handler.NewTicketHandler(ticketUC)
 	thh := handler.NewTicketHistoryHandler(ticketUC)
-	sseh := handler.NewStreamHandler(ticketUC, authz, hub)
+	sseh := handler.NewStreamHandler(ticketUC, messageUC, authz, hub)
 	syh := handler.NewSyncHandler(syncUC)
 	nh := handler.NewNotificationHandler(notificationUC)
 	msh := handler.NewMessageHandler(messageUC)

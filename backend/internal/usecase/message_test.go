@@ -580,3 +580,113 @@ func TestMessageUseCase_ReceiveEmail(t *testing.T) {
 		assert.Empty(t, messages)
 	})
 }
+
+func eventTypes(events []usecase.TicketEvent) []usecase.EventType {
+	types := make([]usecase.EventType, len(events))
+	for i, e := range events {
+		types[i] = e.Type
+	}
+	return types
+}
+
+func TestMessageUseCase_Events(t *testing.T) {
+	t.Run(
+		"正常系: 送信すると message_created を発行し、awaiting_reply が変わった時だけ ticket_updated も発行すること",
+		func(t *testing.T) {
+			ctx := context.Background()
+			f := setupMessageFixture(t)
+			_, err := testPool.Exec(
+				ctx,
+				`UPDATE tickets SET awaiting_reply = TRUE WHERE id = $1`,
+				f.ticketID,
+			)
+			require.NoError(t, err)
+			publisher := &recordingEventPublisher{}
+			uc := newMessageUseCaseWithPublisher(
+				&messageEmailSender{},
+				&mockInboundFetcher{},
+				publisher,
+			)
+
+			first, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "1通目")
+			require.NoError(t, err)
+			_, err = uc.SendMessage(ctx, f.ticketID, f.adminID, "2通目")
+			require.NoError(t, err)
+
+			events := publisher.events()
+			assert.Equal(t, []usecase.EventType{
+				usecase.EventMessageCreated,
+				usecase.EventTicketUpdated,
+				usecase.EventMessageCreated,
+			}, eventTypes(events))
+			assert.Equal(t, f.formID, events[0].FormID)
+			assert.Equal(t, f.ticketID, events[0].TicketID)
+			assert.Equal(t, first.ID, events[0].MessageID)
+		},
+	)
+
+	t.Run("正常系: 返信を受信すると message_created と ticket_updated を発行すること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		publisher := &recordingEventPublisher{}
+		fetcher := &mockInboundFetcher{emails: map[string]repository.ReceivedEmail{
+			"in-1": receivedEmail(replyAddressOf(t, ctx, f.ticketID), nil),
+		}}
+
+		require.NoError(
+			t,
+			newMessageUseCaseWithPublisher(&messageEmailSender{}, fetcher, publisher).
+				ReceiveEmail(ctx, "in-1"),
+		)
+
+		assert.Equal(t, []usecase.EventType{
+			usecase.EventMessageCreated, usecase.EventTicketUpdated,
+		}, eventTypes(publisher.events()))
+	})
+
+	t.Run("正常系: 配信状態が変わった時だけ message_updated を発行すること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		publisher := &recordingEventPublisher{}
+		uc := newMessageUseCaseWithPublisher(
+			&messageEmailSender{},
+			&mockInboundFetcher{},
+			publisher,
+		)
+		msg, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		delivered := usecase.DeliveryEvent{
+			Type:            usecase.DeliveryEventDelivered,
+			TaggedMessageID: msg.ID.String(),
+		}
+		require.NoError(t, uc.ApplyDeliveryEvent(ctx, delivered))
+		require.NoError(t, uc.ApplyDeliveryEvent(ctx, delivered))
+
+		events := publisher.events()
+		assert.Equal(t, []usecase.EventType{
+			usecase.EventMessageCreated, usecase.EventMessageUpdated,
+		}, eventTypes(events))
+		assert.Equal(t, msg.ID, events[1].MessageID)
+	})
+}
+
+func TestMessageUseCase_GetMessage(t *testing.T) {
+	t.Run("準正常系: 別のチケットのメッセージは RESOURCE_HIDDEN になること", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		otherTicketID := testutil.CreateTicketWithRespondent(
+			t, ctx, testPool, f.formID, f.statusID, "resp-2", "other@example.com",
+		)
+		uc := newMessageUseCase(&messageEmailSender{})
+		msg, err := uc.SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		got, err := uc.GetMessage(ctx, f.ticketID, msg.ID, f.adminID)
+		require.NoError(t, err)
+		assert.Equal(t, msg.ID, got.ID)
+
+		_, err = uc.GetMessage(ctx, otherTicketID, msg.ID, f.adminID)
+		requireCode(t, err, entity.CodeResourceHidden)
+	})
+}

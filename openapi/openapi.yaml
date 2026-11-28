@@ -569,6 +569,15 @@ components:
         failure_reason: { type: string, nullable: true }
         created_at: { type: string, format: date-time }
 
+    TicketMessageEvent:
+      type: object
+      description: SSE の message_created、message_updated イベントの data 部
+      required: [ticket_id, form_id, message]
+      properties:
+        ticket_id: { type: string, format: uuid }
+        form_id: { type: string, format: uuid }
+        message: { $ref: "#/components/schemas/TicketMessage" }
+
     ListTicketMessagesResponse:
       type: object
       required: [messages]
@@ -1314,9 +1323,11 @@ paths:
     get:
       summary: チケット更新の購読（SSE）
       description: |
-        Server-Sent Events でフォーム内のチケット更新を配信する。イベントは2種類。
+        Server-Sent Events でフォーム内のチケット更新を配信する。イベントは4種類。
 
         - `ticket_updated`: data は TicketUpdatedEvent
+        - `message_created`: 回答者とのメッセージの送信、受信。data は TicketMessageEvent
+        - `message_updated`: 送信メッセージの状態の変化。data は TicketMessageEvent
         - `ping`: 30秒ごとの疎通確認。data は `{}`
       responses:
         "200":

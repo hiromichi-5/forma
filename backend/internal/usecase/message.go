@@ -33,6 +33,7 @@ type MessageUseCase struct {
 	uow         repository.UnitOfWork[repository.MessageRepos]
 	emailSender repository.EmailSender
 	fetcher     repository.InboundEmailFetcher
+	publisher   EventPublisher
 	config      MessageConfig
 }
 
@@ -45,6 +46,7 @@ func NewMessageUseCase(
 	uow repository.UnitOfWork[repository.MessageRepos],
 	emailSender repository.EmailSender,
 	fetcher repository.InboundEmailFetcher,
+	publisher EventPublisher,
 	config MessageConfig,
 ) *MessageUseCase {
 	return &MessageUseCase{
@@ -56,6 +58,7 @@ func NewMessageUseCase(
 		uow:         uow,
 		emailSender: emailSender,
 		fetcher:     fetcher,
+		publisher:   publisher,
 		config:      config,
 	}
 }
@@ -68,6 +71,20 @@ func (uc *MessageUseCase) ListMessages(
 		return nil, err
 	}
 	return uc.messageRepo.ListByTicket(ctx, ticketID)
+}
+
+func (uc *MessageUseCase) GetMessage(
+	ctx context.Context,
+	ticketID, messageID, userID uuid.UUID,
+) (entity.TicketMessage, error) {
+	if _, err := uc.loadEditableTicket(ctx, ticketID, userID); err != nil {
+		return entity.TicketMessage{}, err
+	}
+	message, err := uc.messageRepo.GetByID(ctx, messageID)
+	if errors.Is(err, repository.ErrNotFound) || (err == nil && message.TicketID != ticketID) {
+		return entity.TicketMessage{}, entity.NewError(entity.CodeResourceHidden)
+	}
+	return message, err
 }
 
 func (uc *MessageUseCase) SendMessage(
@@ -98,7 +115,10 @@ func (uc *MessageUseCase) SendMessage(
 		return entity.TicketMessage{}, err
 	}
 
-	var created entity.TicketMessage
+	var (
+		created         entity.TicketMessage
+		awaitingChanged bool
+	)
 	if err := uc.uow.Do(ctx, func(repos repository.MessageRepos) error {
 		existing, err := repos.Message.ListByTicket(ctx, ticketID)
 		if err != nil {
@@ -120,13 +140,21 @@ func (uc *MessageUseCase) SendMessage(
 		if err != nil {
 			return err
 		}
-		_, err = repos.Ticket.SetAwaitingReply(ctx, ticketID, false)
+		awaitingChanged, err = repos.Ticket.SetAwaitingReply(ctx, ticketID, false)
 		return err
 	}); err != nil {
 		return entity.TicketMessage{}, err
 	}
 
-	return uc.deliver(ctx, ticket, form, created)
+	sent, err := uc.deliver(ctx, ticket, form, created)
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+	uc.publishMessage(ctx, EventMessageCreated, ticket, sent.ID)
+	if awaitingChanged {
+		uc.publishTicket(ctx, ticket)
+	}
+	return sent, nil
 }
 
 func (uc *MessageUseCase) ResendMessage(
@@ -143,12 +171,16 @@ func (uc *MessageUseCase) ResendMessage(
 		return entity.TicketMessage{}, err
 	}
 
-	message, err := uc.updateMessage(ctx, messageID, func(m *entity.TicketMessage) (bool, error) {
-		if m.TicketID != ticketID {
-			return false, entity.NewError(entity.CodeResourceHidden)
-		}
-		return true, m.StartResend()
-	})
+	message, _, err := uc.updateMessage(
+		ctx,
+		messageID,
+		func(m *entity.TicketMessage) (bool, error) {
+			if m.TicketID != ticketID {
+				return false, entity.NewError(entity.CodeResourceHidden)
+			}
+			return true, m.StartResend()
+		},
+	)
 	if errors.Is(err, repository.ErrNotFound) {
 		return entity.TicketMessage{}, entity.NewError(entity.CodeResourceHidden)
 	}
@@ -156,7 +188,12 @@ func (uc *MessageUseCase) ResendMessage(
 		return entity.TicketMessage{}, err
 	}
 
-	return uc.deliver(ctx, ticket, form, message)
+	resent, err := uc.deliver(ctx, ticket, form, message)
+	if err != nil {
+		return entity.TicketMessage{}, err
+	}
+	uc.publishMessage(ctx, EventMessageUpdated, ticket, resent.ID)
+	return resent, nil
 }
 
 func (uc *MessageUseCase) deliver(
@@ -191,7 +228,7 @@ func (uc *MessageUseCase) deliver(
 			"body":       message.BodyText,
 		},
 		FromName:       form.Title,
-		ReplyTo:        uc.replyAddress(ticket),
+		ReplyTo:        ticket.ReplyAddress(uc.config.InboundDomain),
 		Headers:        entity.ThreadHeaders(earlier),
 		Tags:           map[string]string{MessageIDTag: message.ID.String()},
 		IdempotencyKey: fmt.Sprintf("%s-%d", message.ID, message.SendAttempts),
@@ -200,13 +237,17 @@ func (uc *MessageUseCase) deliver(
 		log.Error("message send failed", "error", sendErr)
 	}
 
-	updated, err := uc.updateMessage(ctx, message.ID, func(m *entity.TicketMessage) (bool, error) {
-		if sendErr != nil {
-			return m.MarkFailed(sendErr.Error()), nil
-		}
-		recorded := m.RecordResendEmailID(result.ProviderEmailID)
-		return m.MarkSent() || recorded, nil
-	})
+	updated, _, err := uc.updateMessage(
+		ctx,
+		message.ID,
+		func(m *entity.TicketMessage) (bool, error) {
+			if sendErr != nil {
+				return m.MarkFailed(sendErr.Error()), nil
+			}
+			recorded := m.RecordResendEmailID(result.ProviderEmailID)
+			return m.MarkSent() || recorded, nil
+		},
+	)
 	if err != nil {
 		return entity.TicketMessage{}, err
 	}
@@ -222,24 +263,27 @@ func (uc *MessageUseCase) updateMessage(
 	ctx context.Context,
 	messageID uuid.UUID,
 	fn func(m *entity.TicketMessage) (bool, error),
-) (entity.TicketMessage, error) {
-	var message entity.TicketMessage
+) (entity.TicketMessage, bool, error) {
+	var (
+		message entity.TicketMessage
+		changed bool
+	)
 	err := uc.uow.Do(ctx, func(repos repository.MessageRepos) error {
 		var err error
 		message, err = repos.Message.GetByIDForUpdate(ctx, messageID)
 		if err != nil {
 			return err
 		}
-		changed, err := fn(&message)
+		changed, err = fn(&message)
 		if err != nil || !changed {
 			return err
 		}
 		return repos.Message.SaveDelivery(ctx, message)
 	})
 	if err != nil {
-		return entity.TicketMessage{}, err
+		return entity.TicketMessage{}, false, err
 	}
-	return message, nil
+	return message, changed, nil
 }
 
 func (uc *MessageUseCase) loadEditableTicket(
@@ -259,8 +303,28 @@ func (uc *MessageUseCase) loadEditableTicket(
 	return ticket, nil
 }
 
-func (uc *MessageUseCase) replyAddress(ticket entity.Ticket) string {
-	return "reply+" + ticket.ReplyToken + "@" + uc.config.InboundDomain
+func (uc *MessageUseCase) publishMessage(
+	ctx context.Context,
+	eventType EventType,
+	ticket entity.Ticket,
+	messageID uuid.UUID,
+) {
+	//nolint:errcheck,gosec
+	uc.publisher.Publish(ctx, TicketEvent{
+		Type:      eventType,
+		FormID:    ticket.FormID,
+		TicketID:  ticket.ID,
+		MessageID: messageID,
+	})
+}
+
+func (uc *MessageUseCase) publishTicket(ctx context.Context, ticket entity.Ticket) {
+	//nolint:errcheck,gosec
+	uc.publisher.Publish(ctx, TicketEvent{
+		Type:     EventTicketUpdated,
+		FormID:   ticket.FormID,
+		TicketID: ticket.ID,
+	})
 }
 
 type DeliveryEventType string
@@ -292,27 +356,40 @@ func (uc *MessageUseCase) ApplyDeliveryEvent(ctx context.Context, ev DeliveryEve
 		return err
 	}
 
-	_, err = uc.updateMessage(ctx, messageID, func(m *entity.TicketMessage) (bool, error) {
-		changed := m.RecordMessageID(ev.MessageID)
-		changed = m.RecordResendEmailID(ev.EmailID) || changed
-		switch ev.Type {
-		case DeliveryEventSent:
-			changed = m.MarkSent() || changed
-		case DeliveryEventDelivered:
-			changed = m.MarkDelivered() || changed
-		case DeliveryEventBounced:
-			if ev.BounceType == permanentBounce {
-				changed = m.MarkBounced(ev.Reason) || changed
+	message, changed, err := uc.updateMessage(
+		ctx,
+		messageID,
+		func(m *entity.TicketMessage) (bool, error) {
+			changed := m.RecordMessageID(ev.MessageID)
+			changed = m.RecordResendEmailID(ev.EmailID) || changed
+			switch ev.Type {
+			case DeliveryEventSent:
+				changed = m.MarkSent() || changed
+			case DeliveryEventDelivered:
+				changed = m.MarkDelivered() || changed
+			case DeliveryEventBounced:
+				if ev.BounceType == permanentBounce {
+					changed = m.MarkBounced(ev.Reason) || changed
+				}
+			case DeliveryEventFailed, DeliveryEventSuppressed:
+				changed = m.MarkFailed(ev.Reason) || changed
 			}
-		case DeliveryEventFailed, DeliveryEventSuppressed:
-			changed = m.MarkFailed(ev.Reason) || changed
-		}
-		return changed, nil
-	})
+			return changed, nil
+		},
+	)
 	if errors.Is(err, repository.ErrNotFound) {
 		return nil
 	}
-	return err
+	if err != nil || !changed {
+		return err
+	}
+
+	ticket, err := uc.ticketRepo.GetByID(ctx, message.TicketID)
+	if err != nil {
+		return err
+	}
+	uc.publishMessage(ctx, EventMessageUpdated, ticket, message.ID)
+	return nil
 }
 
 func (uc *MessageUseCase) findDeliveryTarget(

@@ -1606,9 +1606,11 @@ export interface paths {
         };
         /**
          * チケット更新の購読（SSE）
-         * @description Server-Sent Events でフォーム内のチケット更新を配信する。イベントは2種類。
+         * @description Server-Sent Events でフォーム内のチケット更新を配信する。イベントは4種類。
          *
          *     - `ticket_updated`: data は TicketUpdatedEvent
+         *     - `message_created`: 回答者とのメッセージの送信、受信。data は TicketMessageEvent
+         *     - `message_updated`: 送信メッセージの状態の変化。data は TicketMessageEvent
          *     - `ping`: 30秒ごとの疎通確認。data は `{}`
          */
         get: {
@@ -2909,6 +2911,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @description SSE の message_created、message_updated イベントの data 部 */
+        TicketMessageEvent: {
+            /** Format: uuid */
+            ticket_id: string;
+            /** Format: uuid */
+            form_id: string;
+            message: components["schemas"]["TicketMessage"];
+        };
         ListTicketMessagesResponse: {
             messages: components["schemas"]["TicketMessage"][];
         };
@@ -2989,6 +2999,7 @@ export type MessageDirection = components['schemas']['MessageDirection'];
 export type MessageStatus = components['schemas']['MessageStatus'];
 export type MessageAttachment = components['schemas']['MessageAttachment'];
 export type TicketMessage = components['schemas']['TicketMessage'];
+export type TicketMessageEvent = components['schemas']['TicketMessageEvent'];
 export type ListTicketMessagesResponse = components['schemas']['ListTicketMessagesResponse'];
 export type SendMessageRequest = components['schemas']['SendMessageRequest'];
 export type SyncResponse = components['schemas']['SyncResponse'];

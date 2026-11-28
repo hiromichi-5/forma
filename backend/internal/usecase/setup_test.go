@@ -155,11 +155,20 @@ func newMessageUseCaseWith(
 	sender repository.EmailSender,
 	fetcher repository.InboundEmailFetcher,
 ) *usecase.MessageUseCase {
+	return newMessageUseCaseWithPublisher(sender, fetcher, &noopEventPublisher{})
+}
+
+func newMessageUseCaseWithPublisher(
+	sender repository.EmailSender,
+	fetcher repository.InboundEmailFetcher,
+	publisher usecase.EventPublisher,
+) *usecase.MessageUseCase {
 	return usecase.NewMessageUseCase(
 		newTicketRepo(), newFormRepo(), newUserRepo(), newMessageRepo(), newAuthorizer(),
 		postgres.NewMessageUoW(testPool),
 		sender,
 		fetcher,
+		publisher,
 		usecase.MessageConfig{FromAddress: testFromAddress, InboundDomain: testInboundDomain},
 	)
 }
@@ -261,6 +270,6 @@ func truncate(t *testing.T) {
 
 type noopEventPublisher struct{}
 
-func (n *noopEventPublisher) PublishTicketUpdated(_ context.Context, _ usecase.TicketEvent) error {
+func (n *noopEventPublisher) Publish(_ context.Context, _ usecase.TicketEvent) error {
 	return nil
 }

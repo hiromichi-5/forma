@@ -43,6 +43,10 @@ type Ticket struct {
 	AwaitingReply   bool
 }
 
+func (t Ticket) ReplyAddress(inboundDomain string) string {
+	return "reply+" + t.ReplyToken + "@" + inboundDomain
+}
+
 func NewReplyToken() string {
 	buf := make([]byte, 16)
 	_, _ = rand.Read(buf)

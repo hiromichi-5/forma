@@ -69,6 +69,7 @@ func (uc *MessageUseCase) ReceiveEmail(ctx context.Context, emailID string) erro
 		Attachments: toMessageAttachments(email.Attachments),
 	}
 
+	var awaitingChanged bool
 	err = uc.uow.Do(ctx, func(repos repository.MessageRepos) error {
 		if _, err := repos.Message.Create(ctx, message); err != nil {
 			return err
@@ -76,7 +77,8 @@ func (uc *MessageUseCase) ReceiveEmail(ctx context.Context, emailID string) erro
 		if isAutoReply {
 			return nil
 		}
-		_, err := repos.Ticket.SetAwaitingReply(ctx, ticket.ID, true)
+		var err error
+		awaitingChanged, err = repos.Ticket.SetAwaitingReply(ctx, ticket.ID, true)
 		return err
 	})
 	if errors.Is(err, repository.ErrConflict) {
@@ -85,6 +87,11 @@ func (uc *MessageUseCase) ReceiveEmail(ctx context.Context, emailID string) erro
 	}
 	if err != nil {
 		return err
+	}
+
+	uc.publishMessage(ctx, EventMessageCreated, ticket, message.ID)
+	if awaitingChanged {
+		uc.publishTicket(ctx, ticket)
 	}
 
 	log.Info("inbound email saved",

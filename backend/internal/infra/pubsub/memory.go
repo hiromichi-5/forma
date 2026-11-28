@@ -40,7 +40,7 @@ func (h *MemoryHub) Subscribe(formID uuid.UUID) (<-chan usecase.TicketEvent, fun
 	return ch, unsubscribe
 }
 
-func (h *MemoryHub) PublishTicketUpdated(_ context.Context, event usecase.TicketEvent) error {
+func (h *MemoryHub) Publish(_ context.Context, event usecase.TicketEvent) error {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for _, ch := range h.subs[event.FormID] {

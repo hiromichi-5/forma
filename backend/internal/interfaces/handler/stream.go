@@ -18,6 +18,13 @@ type StreamUseCase interface {
 	GetTicket(ctx context.Context, ticketID, userID uuid.UUID) (usecase.TicketDetail, error)
 }
 
+type StreamMessageUseCase interface {
+	GetMessage(
+		ctx context.Context,
+		ticketID, messageID, userID uuid.UUID,
+	) (entity.TicketMessage, error)
+}
+
 type FormAuthorizer interface {
 	RequireEditor(ctx context.Context, formID, userID uuid.UUID) error
 }
@@ -27,23 +34,31 @@ type EventSubscriber interface {
 }
 
 type StreamHandler struct {
-	uc    StreamUseCase
-	authz FormAuthorizer
-	hub   EventSubscriber
+	uc        StreamUseCase
+	messageUC StreamMessageUseCase
+	authz     FormAuthorizer
+	hub       EventSubscriber
 }
 
 func NewStreamHandler(
 	uc StreamUseCase,
+	messageUC StreamMessageUseCase,
 	authz FormAuthorizer,
 	hub EventSubscriber,
 ) *StreamHandler {
-	return &StreamHandler{uc: uc, authz: authz, hub: hub}
+	return &StreamHandler{uc: uc, messageUC: messageUC, authz: authz, hub: hub}
 }
 
 type ticketUpdatedEventData struct {
 	TicketID string           `json:"ticket_id"`
 	FormID   string           `json:"form_id"`
 	Ticket   ticketDetailResp `json:"ticket"`
+}
+
+type messageEventData struct {
+	TicketID string            `json:"ticket_id"`
+	FormID   string            `json:"form_id"`
+	Message  ticketMessageResp `json:"message"`
 }
 
 func (h *StreamHandler) GetV1FormsFormIdStream(c *gin.Context) {
@@ -87,14 +102,9 @@ func (h *StreamHandler) GetV1FormsFormIdStream(c *gin.Context) {
 			if !ok {
 				return
 			}
-			detail, err := h.uc.GetTicket(ctx, event.TicketID, userID)
-			if err != nil {
+			data, ok := h.eventData(ctx, event, userID)
+			if !ok {
 				continue
-			}
-			data := ticketUpdatedEventData{
-				TicketID: event.TicketID.String(),
-				FormID:   event.FormID.String(),
-				Ticket:   toTicketDetailResp(detail),
 			}
 			b, err := json.Marshal(data)
 			if err != nil {
@@ -102,7 +112,8 @@ func (h *StreamHandler) GetV1FormsFormIdStream(c *gin.Context) {
 			}
 			if _, err := fmt.Fprintf(
 				c.Writer,
-				"event: ticket_updated\ndata: %s\n\n",
+				"event: %s\ndata: %s\n\n",
+				event.Type,
 				b,
 			); err != nil {
 				return
@@ -114,5 +125,36 @@ func (h *StreamHandler) GetV1FormsFormIdStream(c *gin.Context) {
 			}
 			c.Writer.Flush()
 		}
+	}
+}
+
+func (h *StreamHandler) eventData(
+	ctx context.Context,
+	event usecase.TicketEvent,
+	userID uuid.UUID,
+) (any, bool) {
+	switch event.Type {
+	case usecase.EventTicketUpdated:
+		detail, err := h.uc.GetTicket(ctx, event.TicketID, userID)
+		if err != nil {
+			return nil, false
+		}
+		return ticketUpdatedEventData{
+			TicketID: event.TicketID.String(),
+			FormID:   event.FormID.String(),
+			Ticket:   toTicketDetailResp(detail),
+		}, true
+	case usecase.EventMessageCreated, usecase.EventMessageUpdated:
+		message, err := h.messageUC.GetMessage(ctx, event.TicketID, event.MessageID, userID)
+		if err != nil {
+			return nil, false
+		}
+		return messageEventData{
+			TicketID: event.TicketID.String(),
+			FormID:   event.FormID.String(),
+			Message:  toTicketMessageResp(message),
+		}, true
+	default:
+		return nil, false
 	}
 }

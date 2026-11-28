@@ -460,6 +460,7 @@ func TestTicketUseCase_UpdateTicket(t *testing.T) {
 
 		events := publisher.events()
 		require.Len(t, events, 1)
+		assert.Equal(t, usecase.EventTicketUpdated, events[0].Type)
 		assert.Equal(t, formID, events[0].FormID)
 		assert.Equal(t, ticketID, events[0].TicketID)
 	})
@@ -812,7 +813,7 @@ type recordingEventPublisher struct {
 	record []usecase.TicketEvent
 }
 
-func (p *recordingEventPublisher) PublishTicketUpdated(
+func (p *recordingEventPublisher) Publish(
 	_ context.Context,
 	event usecase.TicketEvent,
 ) error {
