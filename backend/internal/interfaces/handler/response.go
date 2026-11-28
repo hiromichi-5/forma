@@ -206,6 +206,7 @@ type ticketSummaryResp struct {
 	UpdatedAt       string              `json:"updated_at"`
 	Version         int32               `json:"version"`
 	Memo            string              `json:"memo"`
+	AwaitingReply   bool                `json:"awaiting_reply"`
 }
 
 type ticketAnswerResp struct {
@@ -257,6 +258,7 @@ func toTicketSummaryResp(t usecase.TicketSummary) ticketSummaryResp {
 		UpdatedAt:       t.UpdatedAt.UTC().Format(time.RFC3339),
 		Version:         t.Version,
 		Memo:            t.Memo,
+		AwaitingReply:   t.AwaitingReply,
 	}
 	if t.Assignee != nil {
 		resp.Assignee = &ticketAssigneeResp{
@@ -424,4 +426,55 @@ func timePtr(t *time.Time) *string {
 	}
 	s := t.Format(time.RFC3339Nano)
 	return &s
+}
+
+type messageAttachmentResp struct {
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	Size        int64  `json:"size"`
+}
+
+type ticketMessageResp struct {
+	ID             string                  `json:"id"`
+	TicketID       string                  `json:"ticket_id"`
+	Direction      string                  `json:"direction"`
+	Status         string                  `json:"status"`
+	SenderName     string                  `json:"sender_name"`
+	FromAddress    string                  `json:"from_address"`
+	Body           string                  `json:"body"`
+	QuotedBody     *string                 `json:"quoted_body"`
+	IsAutoReply    bool                    `json:"is_auto_reply"`
+	SenderMismatch bool                    `json:"sender_mismatch"`
+	Attachments    []messageAttachmentResp `json:"attachments"`
+	FailureReason  *string                 `json:"failure_reason"`
+	CreatedAt      string                  `json:"created_at"`
+}
+
+func toTicketMessageResp(m entity.TicketMessage) ticketMessageResp {
+	attachments := make([]messageAttachmentResp, len(m.Attachments))
+	for i, a := range m.Attachments {
+		attachments[i] = messageAttachmentResp(a)
+	}
+	return ticketMessageResp{
+		ID:             m.ID.String(),
+		TicketID:       m.TicketID.String(),
+		Direction:      string(m.Direction),
+		Status:         string(m.Status),
+		SenderName:     m.SenderName,
+		FromAddress:    m.FromAddress,
+		Body:           m.BodyText,
+		IsAutoReply:    m.IsAutoReply,
+		SenderMismatch: m.SenderMismatch,
+		Attachments:    attachments,
+		FailureReason:  m.FailureReason,
+		CreatedAt:      m.CreatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func toTicketMessageListResp(messages []entity.TicketMessage) []ticketMessageResp {
+	out := make([]ticketMessageResp, len(messages))
+	for i, m := range messages {
+		out[i] = toTicketMessageResp(m)
+	}
+	return out
 }

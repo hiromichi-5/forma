@@ -40,6 +40,7 @@ components:
         - RESPONDENT_EMAIL_MISSING
         - NOTIFICATION_RATE_LIMITED
         - RATE_LIMITED
+        - MESSAGE_NOT_RESENDABLE
         - VALIDATION_ERROR
         - INTERNAL
     FieldErrorCode:
@@ -324,6 +325,7 @@ components:
           updated_at,
           version,
           memo,
+          awaiting_reply,
         ]
       properties:
         id: { type: string, format: uuid }
@@ -344,6 +346,9 @@ components:
         updated_at: { type: string, format: date-time }
         version: { type: integer, format: int32 }
         memo: { type: string }
+        awaiting_reply:
+          type: boolean
+          description: 回答者の返信に担当者がまだ返信していない場合に true
 
     TicketAnswer:
       type: object
@@ -509,6 +514,78 @@ components:
         histories:
           type: array
           items: { $ref: "#/components/schemas/TicketHistory" }
+
+    MessageDirection:
+      type: string
+      enum: [outbound, inbound]
+
+    MessageStatus:
+      type: string
+      enum: [sending, sent, delivered, failed, bounced, received]
+
+    MessageAttachment:
+      type: object
+      required: [filename, content_type, size]
+      properties:
+        filename: { type: string }
+        content_type: { type: string }
+        size: { type: integer, format: int64 }
+
+    TicketMessage:
+      type: object
+      required:
+        [
+          id,
+          ticket_id,
+          direction,
+          status,
+          sender_name,
+          from_address,
+          body,
+          quoted_body,
+          is_auto_reply,
+          sender_mismatch,
+          attachments,
+          failure_reason,
+          created_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        ticket_id: { type: string, format: uuid }
+        direction: { $ref: "#/components/schemas/MessageDirection" }
+        status: { $ref: "#/components/schemas/MessageStatus" }
+        sender_name: { type: string }
+        from_address: { type: string }
+        body: { type: string }
+        quoted_body:
+          type: string
+          nullable: true
+          description: 本文から折りたたんだ引用。折りたたむ部分がなければ null
+        is_auto_reply: { type: boolean }
+        sender_mismatch: { type: boolean }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/MessageAttachment" }
+        failure_reason: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    ListTicketMessagesResponse:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/TicketMessage" }
+
+    SendMessageRequest:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: 前後の空白を除いて1文字以上、1万文字以下
 
     SyncResponse:
       type: object
@@ -1579,6 +1656,100 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "404":
           description: Not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/tickets/{ticket_id}/messages:
+    parameters:
+      - in: path
+        name: ticket_id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: 回答者とのメッセージ一覧取得
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListTicketMessagesResponse" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    post:
+      summary: 回答者へのメッセージ送信
+      description: Resendへの送信に失敗した場合も、status が failed のメッセージを201で返す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SendMessageRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketMessage" }
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Respondent email missing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/tickets/{ticket_id}/messages/{message_id}/resend:
+    parameters:
+      - in: path
+        name: ticket_id
+        required: true
+        schema: { type: string, format: uuid }
+      - in: path
+        name: message_id
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      summary: 送信に失敗したメッセージの再送
+      description: Resendへの送信に再び失敗した場合も、status が failed のメッセージを200で返す
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketMessage" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not resendable
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

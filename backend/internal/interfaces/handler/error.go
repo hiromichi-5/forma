@@ -50,6 +50,10 @@ var errorDefs = map[entity.Code]errorDef{
 		http.StatusTooManyRequests,
 		"試行回数が上限に達しました。しばらく時間を置いてから再度実行してください",
 	},
+	entity.CodeMessageNotResendable: {
+		http.StatusConflict,
+		"このメッセージは再送できません",
+	},
 	entity.CodeValidation: {http.StatusBadRequest, "入力内容に誤りがあります"},
 }
 

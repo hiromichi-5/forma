@@ -20,6 +20,7 @@ export function ticketSummary(overrides: Partial<TicketSummary> = {}): TicketSum
     updated_at: "2026-10-01T00:00:00Z",
     version: 1,
     memo: "",
+    awaiting_reply: false,
     ...overrides,
   }
 }

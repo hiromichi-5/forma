@@ -127,6 +127,7 @@ export function createDemoWorkspace(queryClient: QueryClient, now: Date = new Da
       updated_at: submittedAt,
       version: 1,
       memo: seed.memo ?? "",
+      awaiting_reply: false,
       answers: state.seed.questions.map((question, index) => ({
         question_id: question.question_id,
         question_title: question.title,

@@ -27,6 +27,7 @@ type TicketSummary struct {
 	UpdatedAt       time.Time
 	Version         int32
 	Memo            string
+	AwaitingReply   bool
 }
 
 type TicketAnswer struct {

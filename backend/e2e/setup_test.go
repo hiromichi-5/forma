@@ -16,6 +16,7 @@ import (
 	"github.com/hiromichi-5/forma/backend/internal/app"
 	"github.com/hiromichi-5/forma/backend/internal/repository"
 	"github.com/hiromichi-5/forma/backend/internal/testutil"
+	"github.com/hiromichi-5/forma/backend/internal/usecase"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
@@ -42,6 +43,10 @@ func TestMain(m *testing.M) {
 			Fetcher:         mockFetcher,
 			EmailSender:     mockEmailSender,
 			FrontendBaseURL: "http://localhost:5173",
+			Message: usecase.MessageConfig{
+				FromAddress:   "no-reply@example.com",
+				InboundDomain: "reply.example.com",
+			},
 		},
 		app.Option{CookieSecure: false},
 	)

@@ -102,6 +102,7 @@ func buildSummary(
 		UpdatedAt:       ticket.UpdatedAt,
 		Version:         ticket.Version,
 		Memo:            ticket.Memo,
+		AwaitingReply:   ticket.AwaitingReply,
 	}
 }
 

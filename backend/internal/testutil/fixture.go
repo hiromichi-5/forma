@@ -238,3 +238,26 @@ func CreateTicketWithRespondent(
 	}
 	return ticketID
 }
+
+func CreateFailedMessage(
+	t *testing.T,
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	ticketID uuid.UUID,
+) uuid.UUID {
+	t.Helper()
+
+	messageID := uuid.New()
+	_, err := pool.Exec(ctx, `
+		INSERT INTO ticket_messages (
+			id, ticket_id, direction, status, sender_name, from_address, to_address,
+			subject, body_text, failure_reason, send_attempts
+		)
+		VALUES ($1, $2, 'outbound', 'failed', 'Admin', 'no-reply@example.com',
+			'respondent@example.com', '件名', '本文', 'timeout', 1)
+	`, messageID, ticketID)
+	if err != nil {
+		t.Fatalf("insert ticket_message: %v", err)
+	}
+	return messageID
+}

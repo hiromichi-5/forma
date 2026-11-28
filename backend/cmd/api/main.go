@@ -16,6 +16,7 @@ import (
 	"github.com/hiromichi-5/forma/backend/internal/infra/google"
 	"github.com/hiromichi-5/forma/backend/internal/infra/resend"
 	"github.com/hiromichi-5/forma/backend/internal/logger"
+	"github.com/hiromichi-5/forma/backend/internal/usecase"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/spf13/viper"
@@ -88,6 +89,10 @@ func run() error {
 		return fmt.Errorf("RESEND_FROM_ADDRESS required")
 	}
 	resendReplyTo := viper.GetString("RESEND_REPLY_TO_ADDRESS")
+	resendInboundDomain := viper.GetString("RESEND_INBOUND_DOMAIN")
+	if resendInboundDomain == "" {
+		return fmt.Errorf("RESEND_INBOUND_DOMAIN required")
+	}
 
 	emailSender := resend.NewEmailSender(resendAPIKey, resendFrom, resendReplyTo)
 
@@ -104,6 +109,10 @@ func run() error {
 			Fetcher:         fetcher,
 			EmailSender:     emailSender,
 			FrontendBaseURL: frontendBaseURL,
+			Message: usecase.MessageConfig{
+				FromAddress:   resendFrom,
+				InboundDomain: resendInboundDomain,
+			},
 		},
 		app.Option{
 			CookieSecure:   appEnv == "production",
