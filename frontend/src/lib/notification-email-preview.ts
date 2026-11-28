@@ -22,7 +22,7 @@ const TEMPLATES: Record<string, { subject: string; html: string }> = {
   <p><strong>{{form_title}}</strong> に提出した回答について、対応状況が更新されました。</p>
   <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0">
   <p style="color: #9ca3af; font-size: 12px">
-    このメールは送信専用です。ご返信いただいてもお答えできませんのでご了承ください。
+    このメールに返信すると、{{form_title}} の担当者に届きます。
   </p>
 </body>
 
@@ -46,7 +46,7 @@ const TEMPLATES: Record<string, { subject: string; html: string }> = {
   </p>
   <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0">
   <p style="color: #9ca3af; font-size: 12px">
-    このメールは送信専用です。ご返信いただいてもお答えできませんのでご了承ください。
+    このメールに返信すると、{{form_title}} の担当者に届きます。
   </p>
 </body>
 
@@ -66,7 +66,7 @@ const TEMPLATES: Record<string, { subject: string; html: string }> = {
   <p><strong>{{form_title}}</strong> に提出した回答について、担当者が割り当てられました。</p>
   <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0">
   <p style="color: #9ca3af; font-size: 12px">
-    このメールは送信専用です。ご返信いただいてもお答えできませんのでご了承ください。
+    このメールに返信すると、{{form_title}} の担当者に届きます。
   </p>
 </body>
 
@@ -90,7 +90,7 @@ const TEMPLATES: Record<string, { subject: string; html: string }> = {
   </p>
   <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0">
   <p style="color: #9ca3af; font-size: 12px">
-    このメールは送信専用です。ご返信いただいてもお答えできませんのでご了承ください。
+    このメールに返信すると、{{form_title}} の担当者に届きます。
   </p>
 </body>
 
