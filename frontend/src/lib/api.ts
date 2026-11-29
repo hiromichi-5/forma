@@ -12,6 +12,7 @@ import type {
   PasswordResetRequest,
   RegisterFormRequest,
   ResendVerificationRequest,
+  SendMessageRequest,
   SendNotificationRequest,
   SignupRequest,
   UpdateFormRequest,
@@ -240,6 +241,19 @@ export const apiClient = {
     call(client.PATCH("/v1/tickets/{ticket_id}", { ...ticketPath(ticketId), body })),
   getTicketHistories: (ticketId: string) =>
     call(client.GET("/v1/tickets/{ticket_id}/histories", ticketPath(ticketId))),
+
+  // Messages
+
+  getTicketMessages: (ticketId: string) =>
+    call(client.GET("/v1/tickets/{ticket_id}/messages", ticketPath(ticketId))),
+  sendTicketMessage: (ticketId: string, body: SendMessageRequest) =>
+    call(client.POST("/v1/tickets/{ticket_id}/messages", { ...ticketPath(ticketId), body })),
+  resendTicketMessage: (ticketId: string, messageId: string) =>
+    call(
+      client.POST("/v1/tickets/{ticket_id}/messages/{message_id}/resend", {
+        params: { path: { ticket_id: ticketId, message_id: messageId } },
+      }),
+    ),
 
   // Notifications
 

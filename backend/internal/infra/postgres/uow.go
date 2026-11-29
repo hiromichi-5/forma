@@ -97,6 +97,18 @@ func NewNotificationUoW(pool *pgxpool.Pool) repository.UnitOfWork[repository.Not
 	}
 }
 
+func NewMessageUoW(pool *pgxpool.Pool) repository.UnitOfWork[repository.MessageRepos] {
+	return &unitOfWork[repository.MessageRepos]{
+		pool: pool,
+		factory: func(q *db.Queries) repository.MessageRepos {
+			return repository.MessageRepos{
+				Ticket:  &TicketRepository{q: q},
+				Message: &MessageRepository{q: q},
+			}
+		},
+	}
+}
+
 func NewTicketUoW(pool *pgxpool.Pool) repository.UnitOfWork[repository.TicketRepos] {
 	return &unitOfWork[repository.TicketRepos]{
 		pool: pool,

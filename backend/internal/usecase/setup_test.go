@@ -49,6 +49,10 @@ func newNotificationRepo() repository.NotificationRepository {
 	return postgres.NewNotificationRepository(testPool)
 }
 
+func newMessageRepo() repository.MessageRepository {
+	return postgres.NewMessageRepository(testPool)
+}
+
 func newAuthorizer() *usecase.Authorizer { return usecase.NewAuthorizer(newMemberRepo()) }
 
 func newAuthUseCase() *usecase.AuthUseCase {
@@ -135,7 +139,56 @@ func newNotificationUseCase(sender repository.EmailSender) *usecase.Notification
 		newUserRepo(), newAuthorizer(),
 		postgres.NewNotificationUoW(testPool),
 		sender,
+		testInboundDomain,
 	)
+}
+
+const (
+	testFromAddress   = "no-reply@forma.example.com"
+	testInboundDomain = "reply.forma.example.com"
+)
+
+func newMessageUseCase(sender repository.EmailSender) *usecase.MessageUseCase {
+	return newMessageUseCaseWith(sender, &mockInboundFetcher{})
+}
+
+func newMessageUseCaseWith(
+	sender repository.EmailSender,
+	fetcher repository.InboundEmailFetcher,
+) *usecase.MessageUseCase {
+	return newMessageUseCaseWithPublisher(sender, fetcher, &noopEventPublisher{})
+}
+
+func newMessageUseCaseWithPublisher(
+	sender repository.EmailSender,
+	fetcher repository.InboundEmailFetcher,
+	publisher usecase.EventPublisher,
+) *usecase.MessageUseCase {
+	return usecase.NewMessageUseCase(
+		newTicketRepo(), newFormRepo(), newUserRepo(), newMessageRepo(), newAuthorizer(),
+		postgres.NewMessageUoW(testPool),
+		sender,
+		fetcher,
+		publisher,
+		usecase.MessageConfig{FromAddress: testFromAddress, InboundDomain: testInboundDomain},
+	)
+}
+
+type mockInboundFetcher struct {
+	emails map[string]repository.ReceivedEmail
+	calls  int
+}
+
+func (m *mockInboundFetcher) GetReceivedEmail(
+	_ context.Context,
+	emailID string,
+) (repository.ReceivedEmail, error) {
+	m.calls++
+	email, ok := m.emails[emailID]
+	if !ok {
+		return repository.ReceivedEmail{}, repository.ErrNotFound
+	}
+	return email, nil
 }
 
 func newSyncUseCase(fetcher repository.FormFetcher) *usecase.SyncUseCase {
@@ -153,12 +206,15 @@ type mockEmailSender struct {
 	sent          []repository.SendEmailInput
 }
 
-func (m *mockEmailSender) SendEmail(ctx context.Context, input repository.SendEmailInput) error {
+func (m *mockEmailSender) SendEmail(
+	ctx context.Context,
+	input repository.SendEmailInput,
+) (repository.SendEmailResult, error) {
 	m.sent = append(m.sent, input)
 	if m.sendEmailFunc != nil {
-		return m.sendEmailFunc(ctx, input)
+		return repository.SendEmailResult{}, m.sendEmailFunc(ctx, input)
 	}
-	return nil
+	return repository.SendEmailResult{}, nil
 }
 
 func (m *mockEmailSender) lastToken(t *testing.T) string {
@@ -215,6 +271,6 @@ func truncate(t *testing.T) {
 
 type noopEventPublisher struct{}
 
-func (n *noopEventPublisher) PublishTicketUpdated(_ context.Context, _ usecase.TicketEvent) error {
+func (n *noopEventPublisher) Publish(_ context.Context, _ usecase.TicketEvent) error {
 	return nil
 }

@@ -1,10 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react"
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ticketQueries } from "@/queries/tickets"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
-import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { ChatMessage } from "@/components/chat-message"
+import { MAX_MESSAGE_LENGTH } from "@/hooks/use-ticket-messages"
 import {
   Select,
   SelectContent,
@@ -16,7 +26,6 @@ import { History, Mail, Send } from "lucide-react"
 import { formatDistanceToNow, format } from "date-fns"
 import { ja } from "date-fns/locale"
 import { useTicketHistories } from "@/hooks/use-ticket-histories"
-import { cn } from "@/lib/utils"
 import {
   fallbackStatusColor,
   hexToRgba,
@@ -31,6 +40,7 @@ import type {
   Member,
   NotificationType,
   TicketHistory,
+  TicketMessage,
   TicketPriority,
   TicketSummary,
 } from "@/types"
@@ -52,17 +62,14 @@ type ResponseDetailProps = {
   memo?: ReactNode
 }
 
-export type ResponseChatMessage = {
-  id: string
-  from: "staff" | "respondent"
-  authorName: string
-  text: string
-  sentAt: string
-}
-
 export type ResponseChat = {
-  messages: ResponseChatMessage[]
-  onSend: (text: string) => void
+  messages: TicketMessage[]
+  loadFailed?: boolean
+  /** 送信できたら true を返す。false の場合は入力を残す。 */
+  onSend: (text: string) => Promise<boolean> | boolean
+  isSending?: boolean
+  onResend?: (messageId: string) => void
+  resendingId?: string | null
   /** 送信欄の下に添える補足。 */
   footnote?: ReactNode
 }
@@ -309,7 +316,12 @@ export function ResponseDetail({
           </div>
 
           {chat ? (
-            <ChatTimeline chat={chat} histories={histories} describe={formatHistoryChange} />
+            <ChatTimeline
+              chat={chat}
+              histories={histories}
+              describe={formatHistoryChange}
+              canSend={Boolean(response.respondent_email)}
+            />
           ) : (
             <div className="flex w-1/2 flex-col overflow-y-auto p-4">
               <div className="mb-3 flex items-center gap-2">
@@ -363,14 +375,16 @@ type ChatTimelineProps = {
   chat: ResponseChat
   histories: TicketHistory[]
   describe: (history: TicketHistory) => string
+  /** 回答者のメールアドレスがないチケットでは送れない。 */
+  canSend: boolean
 }
 
 type TimelineItem =
-  | { kind: "message"; at: number; message: ResponseChatMessage }
+  | { kind: "message"; at: number; message: TicketMessage }
   | { kind: "history"; at: number; history: TicketHistory }
 
 /** 回答者とのやりとりと対応履歴を、古い順に一続きで表示する。 */
-function ChatTimeline({ chat, histories, describe }: ChatTimelineProps) {
+function ChatTimeline({ chat, histories, describe, canSend }: ChatTimelineProps) {
   const [draft, setDraft] = useState("")
   const endRef = useRef<HTMLDivElement>(null)
   const items = useMemo(
@@ -378,7 +392,7 @@ function ChatTimeline({ chat, histories, describe }: ChatTimelineProps) {
       [
         ...chat.messages.map((message): TimelineItem => ({
           kind: "message",
-          at: new Date(message.sentAt).getTime(),
+          at: new Date(message.created_at).getTime(),
           message,
         })),
         ...histories.map((history): TimelineItem => ({
@@ -394,39 +408,43 @@ function ChatTimeline({ chat, histories, describe }: ChatTimelineProps) {
     endRef.current?.scrollIntoView({ block: "end" })
   }, [items.length])
 
+  const text = draft.trim()
+  const tooLong = text.length > MAX_MESSAGE_LENGTH
+  const canSubmit = canSend && text !== "" && !tooLong && !chat.isSending
+
+  const submit = async () => {
+    if (!canSubmit) return
+    if (await chat.onSend(text)) setDraft("")
+  }
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    const text = draft.trim()
-    if (!text) return
-    chat.onSend(text)
-    setDraft("")
+    void submit()
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      void submit()
+    }
   }
 
   return (
     <div className="flex w-1/2 flex-col">
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        {chat.loadFailed && (
+          <p className="text-center text-sm text-muted-foreground">
+            メッセージを読み込めませんでした
+          </p>
+        )}
         {items.map((item) =>
           item.kind === "message" ? (
-            <div
+            <ChatMessage
               key={`message-${item.message.id}`}
-              className={cn(
-                "flex flex-col gap-1",
-                item.message.from === "staff" ? "items-end" : "items-start",
-              )}
-            >
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-medium">{item.message.authorName}</span>
-                <span>{formatDistanceToNow(item.at, { addSuffix: true, locale: ja })}</span>
-              </div>
-              <p
-                className={cn(
-                  "max-w-[80%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap",
-                  item.message.from === "staff" ? "bg-primary text-primary-foreground" : "bg-muted",
-                )}
-              >
-                {item.message.text}
-              </p>
-            </div>
+              message={item.message}
+              onResend={chat.onResend}
+              isResending={chat.resendingId === item.message.id}
+            />
           ) : (
             <div key={`history-${item.history.id}`} className="flex justify-center">
               <p className="rounded-full bg-muted/60 px-3 py-1 text-xs text-muted-foreground">
@@ -441,19 +459,30 @@ function ChatTimeline({ chat, histories, describe }: ChatTimelineProps) {
         <div ref={endRef} />
       </div>
       <form onSubmit={handleSubmit} className="border-t p-4">
-        <div className="flex gap-2">
-          <Input
+        <div className="flex items-end gap-2">
+          <Textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="メッセージを入力..."
+            onKeyDown={handleKeyDown}
+            placeholder={
+              canSend
+                ? "回答者へのメッセージを入力（⌘+Enter で送信）"
+                : "回答者のメールアドレスがないため、メッセージを送れません"
+            }
             aria-label="メッセージ"
-            className="flex-1"
+            className="max-h-40 min-h-16 flex-1 resize-none"
+            disabled={!canSend}
           />
-          <Button type="submit" disabled={!draft.trim()} className="gap-2">
+          <Button type="submit" disabled={!canSubmit} className="gap-2">
             <Send className="h-4 w-4" />
             送信
           </Button>
         </div>
+        {tooLong && (
+          <p className="mt-2 text-xs text-destructive">
+            本文は{MAX_MESSAGE_LENGTH.toLocaleString()}文字以内で入力してください
+          </p>
+        )}
         {chat.footnote && <div className="mt-2 text-xs text-muted-foreground">{chat.footnote}</div>}
       </form>
     </div>

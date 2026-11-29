@@ -14,7 +14,7 @@ backend/internal/
 └── infra/
     ├── postgres/    repository 実装・型変換
     ├── google/      Google Forms API クライアント
-    ├── resend/      Resend メール送信
+    ├── resend/      Resend メール送信、受信メールの取得、Webhook の署名検証
     ├── pubsub/      チケット更新イベントの配信（SSE 用）
     └── db/          sqlc 生成コード
 ```
@@ -40,7 +40,7 @@ usecase 同士の依存は、**呼び出す側が必要な操作だけを interf
 | `FormUseCase` | `FormSyncer` | `SyncUseCase` |
 | `TicketUseCase` | `TicketNotifier` | `NotificationUseCase` |
 
-`EventPublisher`（`TicketUseCase` → `infra/pubsub`）も同じ形で、usecase 側が interface を持ち infra が実装する。
+`EventPublisher`（`TicketUseCase`、`MessageUseCase` → `infra/pubsub`）も同じ形で、usecase 側が interface を持ち infra が実装する。
 
 ## 各層の責務
 
@@ -53,8 +53,8 @@ usecase 同士の依存は、**呼び出す側が必要な操作だけを interf
 | **middleware** | セッション検証、認証済みユーザー ID の注入 | 業務エラー変換 |
 | **infra/postgres** | repository 実装、pgtype ↔ Go 型変換、トランザクション管理 | ビジネスロジック |
 | **infra/google** | Google Forms API 呼び出し | ビジネスロジック |
-| **infra/resend** | Resend メール送信 | ビジネスロジック |
-| **infra/pubsub** | チケット更新イベントの配信 | ビジネスロジック |
+| **infra/resend** | Resend メール送信、受信メールの取得、Webhook の署名検証 | ビジネスロジック |
+| **infra/pubsub** | チケット更新とメッセージのイベントの配信 | ビジネスロジック |
 | **infra/db** | sqlc 生成コード（自動生成、手動変更なし） | — |
 
 ### entity と usecase の境界

@@ -93,7 +93,7 @@ describe("createDemoWorkspace", () => {
     expect(histories.map((h) => h.created_at)).toEqual(
       [...histories.map((h) => h.created_at)].sort().reverse(),
     )
-    expect(chat.find((m) => m.from === "respondent")?.authorName).toBe("伊藤 大輔")
+    expect(chat.find((m) => m.direction === "inbound")?.sender_name).toBe("伊藤 大輔")
     expect(workspace.memo(FORM, ticket.id)).not.toBe("")
   })
 

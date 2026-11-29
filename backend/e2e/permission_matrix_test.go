@@ -43,6 +43,8 @@ var routePermissions = map[string]routeSpec{
 	"POST /v1/auth/verify-email/resend":    {level: levelNoFormScope},
 	"POST /v1/auth/password-reset":         {level: levelNoFormScope},
 	"POST /v1/auth/password-reset/confirm": {level: levelNoFormScope},
+	// セッションではなく Resend の署名で検証するため、フォーム単位の認可は不要。
+	"POST /v1/webhooks/resend": {level: levelNoFormScope},
 
 	"GET /v1/me":            {level: levelNoFormScope},
 	"PATCH /v1/me":          {level: levelNoFormScope},
@@ -94,6 +96,12 @@ var routePermissions = map[string]routeSpec{
 		level: levelEditor,
 		body:  map[string]any{"notification_type": "status_change"},
 	},
+	"GET /v1/tickets/:ticket_id/messages": {level: levelEditor},
+	"POST /v1/tickets/:ticket_id/messages": {
+		level: levelEditor,
+		body:  map[string]any{"body": "matrix"},
+	},
+	"POST /v1/tickets/:ticket_id/messages/:message_id/resend": {level: levelEditor},
 
 	"DELETE /v1/forms/:form_id": {level: levelAdmin},
 	"POST /v1/forms/:form_id/members": {
@@ -125,6 +133,7 @@ type permissionFixture struct {
 	ticketID     string
 	memberUserID string
 	inviteID     string
+	messageID    string
 }
 
 func newPermissionFixture(
@@ -143,6 +152,7 @@ func newPermissionFixture(
 	inviteID := testutil.CreateInvite(
 		t, ctx, testPool, formID, adminUserID, "matrix-invite@example.com", entity.RoleEditor,
 	)
+	messageID := testutil.CreateFailedMessage(t, ctx, testPool, ticketID)
 
 	return permissionFixture{
 		formID:       formID.String(),
@@ -150,6 +160,7 @@ func newPermissionFixture(
 		ticketID:     ticketID.String(),
 		memberUserID: editorUserID.String(),
 		inviteID:     inviteID.String(),
+		messageID:    messageID.String(),
 	}
 }
 
@@ -160,6 +171,7 @@ func (f permissionFixture) resolve(pattern string) string {
 		":ticket_id", f.ticketID,
 		":user_id", f.memberUserID,
 		":invite_id", f.inviteID,
+		":message_id", f.messageID,
 	)
 	return r.Replace(pattern)
 }

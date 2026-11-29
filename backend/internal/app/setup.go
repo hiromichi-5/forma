@@ -26,7 +26,10 @@ type Deps struct {
 	Pool            *pgxpool.Pool
 	Fetcher         repository.FormFetcher
 	EmailSender     repository.EmailSender
+	WebhookVerifier repository.WebhookVerifier
+	InboundFetcher  repository.InboundEmailFetcher
 	FrontendBaseURL string
+	Message         usecase.MessageConfig
 }
 
 type Option struct {
@@ -62,6 +65,7 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 	ticketRepo := postgres.NewTicketRepository(deps.Pool)
 	inviteRepo := postgres.NewInviteRepository(deps.Pool)
 	notificationRepo := postgres.NewNotificationRepository(deps.Pool)
+	messageRepo := postgres.NewMessageRepository(deps.Pool)
 
 	authz := usecase.NewAuthorizer(memberRepo)
 
@@ -96,6 +100,7 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 		notificationRepo, ticketRepo, formRepo, statusRepo, userRepo, authz,
 		postgres.NewNotificationUoW(deps.Pool),
 		deps.EmailSender,
+		deps.Message.InboundDomain,
 	)
 	hub := pubsub.NewMemoryHub()
 	ticketUC := usecase.NewTicketUseCase(
@@ -103,6 +108,15 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 		postgres.NewTicketUoW(deps.Pool),
 		hub,
 		notificationUC,
+	)
+
+	messageUC := usecase.NewMessageUseCase(
+		ticketRepo, formRepo, userRepo, messageRepo, authz,
+		postgres.NewMessageUoW(deps.Pool),
+		deps.EmailSender,
+		deps.InboundFetcher,
+		hub,
+		deps.Message,
 	)
 
 	cookieCfg := handler.CookieConfig{
@@ -120,9 +134,11 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 	sh := handler.NewStatusHandler(statusUC)
 	tkh := handler.NewTicketHandler(ticketUC)
 	thh := handler.NewTicketHistoryHandler(ticketUC)
-	sseh := handler.NewStreamHandler(ticketUC, authz, hub)
+	sseh := handler.NewStreamHandler(ticketUC, messageUC, authz, hub)
 	syh := handler.NewSyncHandler(syncUC)
 	nh := handler.NewNotificationHandler(notificationUC)
+	msh := handler.NewMessageHandler(messageUC)
+	wh := handler.NewWebhookHandler(messageUC, deps.WebhookVerifier)
 
 	r.POST("/v1/auth/login", ah.PostV1AuthLogin)
 	r.POST("/v1/auth/signup", ah.PostV1AuthSignup)
@@ -131,6 +147,9 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 	r.POST("/v1/auth/verify-email/resend", ah.PostV1AuthVerifyEmailResend)
 	r.POST("/v1/auth/password-reset", ah.PostV1AuthPasswordReset)
 	r.POST("/v1/auth/password-reset/confirm", ah.PostV1AuthPasswordResetConfirm)
+
+	// Resend からの呼び出しはセッションを持たないため、認証の外に置き、署名で検証する。
+	r.POST("/v1/webhooks/resend", wh.PostV1WebhooksResend)
 
 	authed := r.Group("/v1")
 	authed.Use(middleware.SessionMiddleware(sessionRepo, cookieCfg.Name))
@@ -175,6 +194,12 @@ func NewRouter(deps Deps, opt Option) *gin.Engine {
 	authed.PATCH("/tickets/:ticket_id", tkh.PatchV1TicketsTicketId)
 	authed.GET("/tickets/:ticket_id/histories", thh.GetV1TicketsTicketIdHistories)
 	authed.POST("/tickets/:ticket_id/notifications", nh.PostV1TicketsTicketIdNotifications)
+	authed.GET("/tickets/:ticket_id/messages", msh.GetV1TicketsTicketIdMessages)
+	authed.POST("/tickets/:ticket_id/messages", msh.PostV1TicketsTicketIdMessages)
+	authed.POST(
+		"/tickets/:ticket_id/messages/:message_id/resend",
+		msh.PostV1TicketsTicketIdMessagesMessageIdResend,
+	)
 
 	return r
 }

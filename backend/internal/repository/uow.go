@@ -43,3 +43,8 @@ type TicketRepos struct {
 type NotificationRepos struct {
 	Notification NotificationRepository
 }
+
+type MessageRepos struct {
+	Ticket  TicketRepository
+	Message MessageRepository
+}

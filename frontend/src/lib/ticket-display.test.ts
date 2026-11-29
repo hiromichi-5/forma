@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  formatFileSize,
   hexToRgba,
   respondentEmailLabel,
   sortStatuses,
@@ -43,5 +44,13 @@ describe("sortStatuses", () => {
 
     expect(sortStatuses(statuses).map((s) => s.id)).toEqual(["a", "b"])
     expect(statuses.map((s) => s.id)).toEqual(["b", "a"])
+  })
+})
+
+describe("formatFileSize", () => {
+  it("大きさに応じて B、KB、MB で表す", () => {
+    expect(formatFileSize(512)).toBe("512 B")
+    expect(formatFileSize(204800)).toBe("200.0 KB")
+    expect(formatFileSize(3 * 1024 * 1024)).toBe("3.0 MB")
   })
 })

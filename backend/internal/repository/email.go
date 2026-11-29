@@ -11,14 +11,25 @@ const (
 	TemplateTicketStatusChangedDetailed = "ticket-status-changed-detailed"
 	TemplateTicketAssigned              = "ticket-assigned"
 	TemplateTicketAssignedDetailed      = "ticket-assigned-detailed"
+
+	TemplateTicketMessage = "ticket-message"
 )
 
 type SendEmailInput struct {
-	To           []string
-	TemplateName string
-	TemplateData map[string]string
+	To             []string
+	TemplateName   string
+	TemplateData   map[string]string
+	FromName       string
+	ReplyTo        string
+	Headers        map[string]string
+	Tags           map[string]string
+	IdempotencyKey string
+}
+
+type SendEmailResult struct {
+	ProviderEmailID string
 }
 
 type EmailSender interface {
-	SendEmail(ctx context.Context, input SendEmailInput) error
+	SendEmail(ctx context.Context, input SendEmailInput) (SendEmailResult, error)
 }

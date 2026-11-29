@@ -1,9 +1,12 @@
 BIN=bin/api
 GOLANGCI_CONFIG=backend/.golangci.yaml
 
-.PHONY: dev build test lint lint-fix fmt migrate sqlc gen openapi setup
+.PHONY: dev dev-webhook build test lint lint-fix fmt migrate sqlc gen openapi setup
 dev:
 	go run ./backend/cmd/api
+
+dev-webhook:
+	go run ./backend/cmd/devwebhook
 
 build:
 	mkdir -p bin && go build -o $(BIN) ./backend/cmd/api

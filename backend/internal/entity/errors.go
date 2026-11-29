@@ -36,6 +36,7 @@ const (
 	CodeRespondentEmailMissing    Code = "RESPONDENT_EMAIL_MISSING"
 	CodeNotificationRateLimited   Code = "NOTIFICATION_RATE_LIMITED"
 	CodeRateLimited               Code = "RATE_LIMITED"
+	CodeMessageNotResendable      Code = "MESSAGE_NOT_RESENDABLE"
 
 	CodeValidation Code = "VALIDATION_ERROR"
 )

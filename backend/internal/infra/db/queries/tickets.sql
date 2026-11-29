@@ -1,12 +1,12 @@
 -- name: CreateTicket :execrows
-INSERT INTO tickets (id, form_id, response_id, respondent_email, answers, status_id, assignee_id, priority, submitted_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO tickets (id, form_id, response_id, respondent_email, answers, status_id, assignee_id, priority, submitted_at, reply_token)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (form_id, response_id) DO NOTHING;
 
 -- name: ListTickets :many
 SELECT id, form_id, response_id, respondent_email, answers,
        status_id, assignee_id, priority, submitted_at, created_at,
-       updated_at, version, memo
+       updated_at, version, memo, reply_token, awaiting_reply
 FROM tickets
 WHERE form_id = sqlc.arg(form_id)
   AND (COALESCE(cardinality(sqlc.arg(status_ids)::uuid[]), 0) = 0 OR status_id = ANY(sqlc.arg(status_ids)::uuid[]))
@@ -32,7 +32,7 @@ GROUP BY form_id;
 -- name: GetTicket :one
 SELECT id, form_id, response_id, respondent_email, answers,
        status_id, assignee_id, priority, submitted_at, created_at,
-       updated_at, version, memo
+       updated_at, version, memo, reply_token, awaiting_reply
 FROM tickets
 WHERE id = $1;
 
@@ -51,3 +51,16 @@ WHERE id = sqlc.arg(id)
 SELECT COUNT(1)
 FROM tickets
 WHERE status_id = $1;
+
+-- name: SetTicketAwaitingReply :execrows
+UPDATE tickets
+SET awaiting_reply = sqlc.arg(awaiting_reply)
+WHERE id = sqlc.arg(id)
+  AND awaiting_reply <> sqlc.arg(awaiting_reply);
+
+-- name: GetTicketByReplyToken :one
+SELECT id, form_id, response_id, respondent_email, answers,
+       status_id, assignee_id, priority, submitted_at, created_at,
+       updated_at, version, memo, reply_token, awaiting_reply
+FROM tickets
+WHERE reply_token = $1;

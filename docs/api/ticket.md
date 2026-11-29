@@ -57,7 +57,8 @@
       "created_at": "2026-03-30T12:00:00Z",
       "updated_at": "2026-03-30T14:00:00Z",
       "version": 3,
-      "memo": "折り返しの電話を希望"
+      "memo": "折り返しの電話を希望",
+      "awaiting_reply": false
     }
   ],
   "next_cursor": "eyJzdWJtaXR0ZWRfYXQiOi..."
@@ -69,6 +70,7 @@
 | `tickets[].updated_at` | string | `PATCH /v1/tickets/:ticket_id` で最後に更新された日時。一度も更新されていなければ作成日時 |
 | `tickets[].version` | integer | 楽観ロックに使うバージョン。更新のたびに1増える |
 | `tickets[].memo` | string | チーム内で共有する対応メモ。未入力なら空文字列 |
+| `tickets[].awaiting_reply` | bool | 回答者からの返信に担当者がまだ返信していなければ `true`。自動返信を受け取っても変わらない。詳細は `docs/api/message.md` を参照 |
 | `next_cursor` | string? | 次のページを取得するためのカーソル。最後のページなら `null` |
 
 ### エラー
@@ -164,6 +166,7 @@
   "updated_at": "2026-03-30T14:00:00Z",
   "version": 3,
   "memo": "折り返しの電話を希望",
+  "awaiting_reply": true,
   "answers": [
     {
       "question_id": "qid_001",
@@ -294,6 +297,7 @@
 - 値が変わらない場合（同じステータスへの更新など）は変更履歴を記録しない
 - 楽観ロックで同時更新を防ぐ。トランザクションの中で `version` を比べ、さらに `UPDATE ... WHERE version = $n` で更新する。同じ `version` の要求が同時に届いても、更新に成功するのは1件だけで、残りは `TICKET_VERSION_CONFLICT` になる。そのため、変更履歴と通知が重複しない
 - いずれかの値が変わった場合だけ、`version` を1増やし `updated_at` を更新する。値が変わらない要求は、`version` が一致していれば成功として扱う
+- `awaiting_reply` は、メッセージの送受信でだけ変わる。変わっても `version` と `updated_at` は更新しない。メッセージを送るたびに、他のメンバーが編集中のチケットが競合扱いになる事を防ぐため
 - 対応メモの変更は変更履歴に記録せず、通知も送らない。メモの全文が履歴のタイムラインに並ぶことを避けるためである
 - 通知メールはトランザクションのコミット後、レスポンスを返す前に同期的に送信する。値が変わらず変更履歴が記録されない場合は通知も送信しない
 - `tickets.respondent_email` が `null` のチケットは、設定に関わらず送信しない

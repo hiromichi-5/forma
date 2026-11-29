@@ -27,6 +27,7 @@ type TicketSummary struct {
 	UpdatedAt       time.Time
 	Version         int32
 	Memo            string
+	AwaitingReply   bool
 }
 
 type TicketAnswer struct {
@@ -460,7 +461,11 @@ func (uc *TicketUseCase) UpdateTicket(
 	}
 
 	//nolint:errcheck,gosec
-	uc.publisher.PublishTicketUpdated(ctx, TicketEvent{FormID: ticket.FormID, TicketID: ticketID})
+	uc.publisher.Publish(ctx, TicketEvent{
+		Type:     EventTicketUpdated,
+		FormID:   ticket.FormID,
+		TicketID: ticketID,
+	})
 
 	results := uc.notifier.NotifyTicketUpdated(ctx, ticketID, userID, notifyTypes)
 

@@ -29,6 +29,7 @@ type TicketRepository interface {
 	// 既存の (form_id, response_id) と重複した場合は false を返す。
 	Create(ctx context.Context, ticket entity.Ticket) (bool, error)
 	GetByID(ctx context.Context, id uuid.UUID) (entity.Ticket, error)
+	GetByReplyToken(ctx context.Context, token string) (entity.Ticket, error)
 	List(
 		ctx context.Context,
 		filter TicketFilter,
@@ -50,4 +51,7 @@ type TicketRepository interface {
 	ListHistories(ctx context.Context, ticketID uuid.UUID) ([]entity.TicketHistory, error)
 
 	CountByStatus(ctx context.Context, statusID uuid.UUID) (int64, error)
+
+	// SetAwaitingReply は version と updated_at を変えずに awaiting_reply を更新し、値が変わったかを返す。
+	SetAwaitingReply(ctx context.Context, id uuid.UUID, awaiting bool) (bool, error)
 }

@@ -27,4 +27,5 @@ export const queryKeys = {
     ["forms", formId, "tickets", "counts", { query }] as const,
   ticket: (ticketId: string) => ["tickets", ticketId] as const,
   ticketHistories: (ticketId: string) => ["tickets", ticketId, "histories"] as const,
+  ticketMessages: (ticketId: string) => ["tickets", ticketId, "messages"] as const,
 }

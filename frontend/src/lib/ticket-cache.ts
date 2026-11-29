@@ -2,8 +2,10 @@ import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query"
 import { queryKeys, type TicketListFilter } from "@/queries/keys"
 import type {
   ListTicketCountsResponse,
+  ListTicketMessagesResponse,
   ListTicketsResponse,
   TicketDetail,
+  TicketMessage,
   TicketSummary,
 } from "@/types"
 
@@ -143,4 +145,24 @@ function adjustCounts(
         : c,
   )
   return next.some((c) => c.status_id === to) ? next : [...next, { status_id: to, count: 1 }]
+}
+
+const compareMessages = (a: TicketMessage, b: TicketMessage) =>
+  a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
+
+/**
+ * 送信や SSE で届いたメッセージを、読み込み済みのメッセージ一覧に反映する。
+ * 同じメッセージは差し替え、新しいメッセージはサーバーと同じ古い順の位置に挿入する。
+ * 一覧を読み込んでいないチケットでは何もせず、開いた時に取得する。
+ */
+export function applyTicketMessage(queryClient: QueryClient, message: TicketMessage) {
+  queryClient.setQueryData<ListTicketMessagesResponse>(
+    queryKeys.ticketMessages(message.ticket_id),
+    (data) =>
+      data && {
+        messages: [...data.messages.filter((m) => m.id !== message.id), message].sort(
+          compareMessages,
+        ),
+      },
+  )
 }

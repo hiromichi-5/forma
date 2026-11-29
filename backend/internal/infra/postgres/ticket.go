@@ -33,6 +33,7 @@ func (r *TicketRepository) Create(ctx context.Context, ticket entity.Ticket) (bo
 		AssigneeID:      toNullUUID(ticket.AssigneeID),
 		Priority:        string(ticket.Priority),
 		SubmittedAt:     toTimestamptz(ticket.SubmittedAt),
+		ReplyToken:      ticket.ReplyToken,
 	})
 	if err != nil {
 		return false, err
@@ -42,6 +43,17 @@ func (r *TicketRepository) Create(ctx context.Context, ticket entity.Ticket) (bo
 
 func (r *TicketRepository) GetByID(ctx context.Context, id uuid.UUID) (entity.Ticket, error) {
 	row, err := r.q.GetTicket(ctx, toUUID(id))
+	if err != nil {
+		return entity.Ticket{}, repoError(err)
+	}
+	return toTicket(row), nil
+}
+
+func (r *TicketRepository) GetByReplyToken(
+	ctx context.Context,
+	token string,
+) (entity.Ticket, error) {
+	row, err := r.q.GetTicketByReplyToken(ctx, token)
 	if err != nil {
 		return entity.Ticket{}, repoError(err)
 	}
@@ -187,6 +199,21 @@ func (r *TicketRepository) CountByStatus(ctx context.Context, statusID uuid.UUID
 	return r.q.CountTicketsByStatus(ctx, toUUID(statusID))
 }
 
+func (r *TicketRepository) SetAwaitingReply(
+	ctx context.Context,
+	id uuid.UUID,
+	awaiting bool,
+) (bool, error) {
+	n, err := r.q.SetTicketAwaitingReply(ctx, db.SetTicketAwaitingReplyParams{
+		ID:            toUUID(id),
+		AwaitingReply: awaiting,
+	})
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func toTicket(row db.Ticket) entity.Ticket {
 	return entity.Ticket{
 		ID:              fromUUID(row.ID),
@@ -202,6 +229,8 @@ func toTicket(row db.Ticket) entity.Ticket {
 		UpdatedAt:       fromTimestamptz(row.UpdatedAt),
 		Version:         row.Version,
 		Memo:            row.Memo,
+		ReplyToken:      row.ReplyToken,
+		AwaitingReply:   row.AwaitingReply,
 	}
 }
 

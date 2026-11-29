@@ -1606,9 +1606,11 @@ export interface paths {
         };
         /**
          * チケット更新の購読（SSE）
-         * @description Server-Sent Events でフォーム内のチケット更新を配信する。イベントは2種類。
+         * @description Server-Sent Events でフォーム内のチケット更新を配信する。イベントは4種類。
          *
          *     - `ticket_updated`: data は TicketUpdatedEvent
+         *     - `message_created`: 回答者とのメッセージの送信、受信。data は TicketMessageEvent
+         *     - `message_updated`: 送信メッセージの状態の変化。data は TicketMessageEvent
          *     - `ping`: 30秒ごとの疎通確認。data は `{}`
          */
         get: {
@@ -2300,12 +2302,267 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tickets/{ticket_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        /** 回答者とのメッセージ一覧取得 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    ticket_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ListTicketMessagesResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * 回答者へのメッセージ送信
+         * @description Resendへの送信に失敗した場合も、status が failed のメッセージを201で返す
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    ticket_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SendMessageRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TicketMessage"];
+                    };
+                };
+                /** @description Validation error */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Respondent email missing */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/{ticket_id}/messages/{message_id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 送信に失敗したメッセージの再送
+         * @description Resendへの送信に再び失敗した場合も、status が failed のメッセージを200で返す
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    ticket_id: string;
+                    message_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TicketMessage"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Not resendable */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webhooks/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resend からのイベント受信
+         * @description セッションによる認証は行わず、svix-id、svix-timestamp、svix-signature ヘッダの署名で検証する。
+         *     処理しなかったイベントにも200を返す。処理の途中で失敗した場合は500を返し、Resend の再送に任せる。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "svix-id": string;
+                    "svix-timestamp": string;
+                    "svix-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid signature */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Processing failed */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "INVALID_CREDENTIALS" | "INVALID_SESSION" | "EMAIL_NOT_VERIFIED" | "FORBIDDEN" | "RESOURCE_HIDDEN" | "USER_NOT_FOUND" | "FORM_NOT_FOUND" | "FORM_NOT_SHARED" | "TOKEN_NOT_FOUND" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "ALREADY_MEMBER" | "INCORRECT_PASSWORD" | "LAST_ADMIN" | "CONFLICT" | "FORM_ALREADY_REGISTERED" | "ACTIVE_INVITE_ALREADY_EXISTS" | "STATUS_CONFLICT" | "TICKET_VERSION_CONFLICT" | "NOTIFICATION_DISABLED" | "RESPONDENT_EMAIL_MISSING" | "NOTIFICATION_RATE_LIMITED" | "RATE_LIMITED" | "VALIDATION_ERROR" | "INTERNAL";
+        ErrorCode: "INVALID_CREDENTIALS" | "INVALID_SESSION" | "EMAIL_NOT_VERIFIED" | "FORBIDDEN" | "RESOURCE_HIDDEN" | "USER_NOT_FOUND" | "FORM_NOT_FOUND" | "FORM_NOT_SHARED" | "TOKEN_NOT_FOUND" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "ALREADY_MEMBER" | "INCORRECT_PASSWORD" | "LAST_ADMIN" | "CONFLICT" | "FORM_ALREADY_REGISTERED" | "ACTIVE_INVITE_ALREADY_EXISTS" | "STATUS_CONFLICT" | "TICKET_VERSION_CONFLICT" | "NOTIFICATION_DISABLED" | "RESPONDENT_EMAIL_MISSING" | "NOTIFICATION_RATE_LIMITED" | "RATE_LIMITED" | "MESSAGE_NOT_RESENDABLE" | "VALIDATION_ERROR" | "INTERNAL";
         /** @enum {string} */
         FieldErrorCode: "REQUIRED" | "TOO_SHORT" | "INVALID_FORMAT" | "INVALID_VALUE";
         Error: {
@@ -2525,6 +2782,8 @@ export interface components {
             /** Format: int32 */
             version: number;
             memo: string;
+            /** @description 回答者の返信に担当者がまだ返信していない場合に true */
+            awaiting_reply: boolean;
         };
         TicketAnswer: {
             question_id: string;
@@ -2623,6 +2882,50 @@ export interface components {
         ListTicketHistoriesResponse: {
             histories: components["schemas"]["TicketHistory"][];
         };
+        /** @enum {string} */
+        MessageDirection: "outbound" | "inbound";
+        /** @enum {string} */
+        MessageStatus: "sending" | "sent" | "delivered" | "failed" | "bounced" | "received";
+        MessageAttachment: {
+            filename: string;
+            content_type: string;
+            /** Format: int64 */
+            size: number;
+        };
+        TicketMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            ticket_id: string;
+            direction: components["schemas"]["MessageDirection"];
+            status: components["schemas"]["MessageStatus"];
+            sender_name: string;
+            from_address: string;
+            body: string;
+            /** @description 本文から折りたたんだ引用。折りたたむ部分がなければ null */
+            quoted_body: string | null;
+            is_auto_reply: boolean;
+            sender_mismatch: boolean;
+            attachments: components["schemas"]["MessageAttachment"][];
+            failure_reason: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description SSE の message_created、message_updated イベントの data 部 */
+        TicketMessageEvent: {
+            /** Format: uuid */
+            ticket_id: string;
+            /** Format: uuid */
+            form_id: string;
+            message: components["schemas"]["TicketMessage"];
+        };
+        ListTicketMessagesResponse: {
+            messages: components["schemas"]["TicketMessage"][];
+        };
+        SendMessageRequest: {
+            /** @description 前後の空白を除いて1文字以上、1万文字以下 */
+            body: string;
+        };
         SyncResponse: {
             synced: boolean;
             new_tickets: number;
@@ -2692,6 +2995,13 @@ export type ListTicketCountsResponse = components['schemas']['ListTicketCountsRe
 export type UpdateTicketRequest = components['schemas']['UpdateTicketRequest'];
 export type TicketHistory = components['schemas']['TicketHistory'];
 export type ListTicketHistoriesResponse = components['schemas']['ListTicketHistoriesResponse'];
+export type MessageDirection = components['schemas']['MessageDirection'];
+export type MessageStatus = components['schemas']['MessageStatus'];
+export type MessageAttachment = components['schemas']['MessageAttachment'];
+export type TicketMessage = components['schemas']['TicketMessage'];
+export type TicketMessageEvent = components['schemas']['TicketMessageEvent'];
+export type ListTicketMessagesResponse = components['schemas']['ListTicketMessagesResponse'];
+export type SendMessageRequest = components['schemas']['SendMessageRequest'];
 export type SyncResponse = components['schemas']['SyncResponse'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

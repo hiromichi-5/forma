@@ -1,6 +1,8 @@
 package entity
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,6 +39,18 @@ type Ticket struct {
 	UpdatedAt       time.Time
 	Version         int32
 	Memo            string
+	ReplyToken      string
+	AwaitingReply   bool
+}
+
+func (t Ticket) ReplyAddress(inboundDomain string) string {
+	return "reply+" + t.ReplyToken + "@" + inboundDomain
+}
+
+func NewReplyToken() string {
+	buf := make([]byte, 16)
+	_, _ = rand.Read(buf)
+	return hex.EncodeToString(buf)
 }
 
 type AssigneeChange struct {
