@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/hiromichi-5/forma/backend/internal/entity"
@@ -117,6 +118,7 @@ func TestMessageUseCase_SendMessage(t *testing.T) {
 		assert.Equal(t, repository.TemplateTicketMessage, in.TemplateName)
 		assert.Equal(t, "【問い合わせ】ご回答について", in.TemplateData["subject"])
 		assert.Equal(t, msg.BodyText, in.TemplateData["body"])
+		assert.Equal(t, "問い合わせ", in.TemplateData["form_title"])
 		assert.Equal(t, "問い合わせ", in.FromName)
 		assert.Equal(t, "reply+"+replyTokenOf(t, ctx, f.ticketID)+"@"+testInboundDomain, in.ReplyTo)
 		assert.Nil(t, in.Headers)
@@ -688,5 +690,22 @@ func TestMessageUseCase_GetMessage(t *testing.T) {
 
 		_, err = uc.GetMessage(ctx, otherTicketID, msg.ID, f.adminID)
 		requireCode(t, err, entity.CodeResourceHidden)
+	})
+}
+
+func TestMessageUseCase_SendMessage_SubmittedDate(t *testing.T) {
+	t.Run("正常系: メールの回答日を日本時間の日付で渡すこと", func(t *testing.T) {
+		ctx := context.Background()
+		f := setupMessageFixture(t)
+		testutil.SetTicketSubmittedAt(
+			t, ctx, testPool, f.ticketID, time.Date(2026, 11, 26, 15, 30, 0, 0, time.UTC),
+		)
+		sender := &messageEmailSender{}
+
+		_, err := newMessageUseCase(sender).SendMessage(ctx, f.ticketID, f.adminID, "本文")
+		require.NoError(t, err)
+
+		require.Len(t, sender.sent, 1)
+		assert.Equal(t, "2026年11月27日", sender.sent[0].TemplateData["submitted_date"])
 	})
 }

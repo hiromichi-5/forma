@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -12,6 +13,10 @@ import (
 	"github.com/hiromichi-5/forma/backend/internal/logger"
 	"github.com/hiromichi-5/forma/backend/internal/repository"
 )
+
+// 回答者は日本にいる前提で、メールの日付を日本時間で表す。
+// コンテナに tzdata がなくても動くよう、固定の時差で表す。
+var respondentTimeZone = time.FixedZone("JST", 9*60*60)
 
 const (
 	MaxMessageBodyLength = 10000
@@ -223,9 +228,10 @@ func (uc *MessageUseCase) deliver(
 		To:           []string{message.ToAddress},
 		TemplateName: repository.TemplateTicketMessage,
 		TemplateData: map[string]string{
-			"subject":    message.Subject,
-			"form_title": form.Title,
-			"body":       message.BodyText,
+			"subject":        message.Subject,
+			"form_title":     form.Title,
+			"submitted_date": ticket.SubmittedAt.In(respondentTimeZone).Format("2006年1月2日"),
+			"body":           message.BodyText,
 		},
 		FromName:       form.Title,
 		ReplyTo:        ticket.ReplyAddress(uc.config.InboundDomain),

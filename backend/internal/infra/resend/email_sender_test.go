@@ -116,20 +116,19 @@ func TestRenderTemplate_TicketMessage(t *testing.T) {
 		subject, html, text, err := renderTemplate(
 			repository.TemplateTicketMessage,
 			map[string]string{
-				"subject":    "Re: 【問い合わせ】ご回答について",
-				"form_title": "問い合わせ",
-				"body":       body,
+				"subject":        "Re: 【問い合わせ】ご回答について",
+				"form_title":     "問い合わせ",
+				"submitted_date": "2026年11月27日",
+				"body":           body,
 			},
 		)
 		require.NoError(t, err)
 
 		assert.Equal(t, "Re: 【問い合わせ】ご回答について", subject)
-		assert.Contains(t, text, body+"\n")
-		assert.Contains(t, text, "問い合わせ の担当者に届きます")
-		assert.Contains(
-			t,
-			html,
-			`<div style="white-space: pre-wrap">1行目`+"\n"+`{{form_title}} &lt;b&gt;</div>`,
-		)
+		assert.Contains(t, text, "2026年11月27日に問い合わせへご回答いただいた内容について")
+		assert.Contains(t, text, "\n"+body+"\n")
+		assert.Contains(t, text, "このメールに返信すると問い合わせの担当者に届きます。")
+		assert.Contains(t, html, "2026年11月27日に<strong>問い合わせ</strong>へご回答いただいた")
+		assert.Contains(t, html, ">1行目"+"\n"+"{{form_title}} &lt;b&gt;</div>")
 	})
 }
