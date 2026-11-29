@@ -2,12 +2,15 @@
 # Resend の Webhook をローカルの API で受けられる状態で、API を起動する。
 # 手順は docs/guides/resend-webhook-local.md を参照。
 set -euo pipefail
+trap 'echo "失敗しました: $BASH_COMMAND (scripts/dev-webhook.sh:$LINENO)" >&2' ERR
 
 cd "$(dirname "$0")/.."
 
+# .env.local から1つの値を読む。書かれていなければ空文字列を返す。
 env_local() {
   [ -f .env.local ] || return 0
-  grep -E "^$1=" .env.local | tail -n 1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//'
+  { grep -E "^$1=" .env.local || true; } | tail -n 1 | cut -d= -f2- |
+    sed -e 's/^["'\'']//' -e 's/["'\'']$//'
 }
 
 export RESEND_API_KEY="${RESEND_API_KEY:-$(env_local RESEND_API_KEY)}"
