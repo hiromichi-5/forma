@@ -6,7 +6,7 @@ dev:
 	go run ./backend/cmd/api
 
 dev-webhook:
-	./scripts/dev-webhook.sh
+	go run ./backend/cmd/devwebhook
 
 build:
 	mkdir -p bin && go build -o $(BIN) ./backend/cmd/api
