@@ -10,7 +10,7 @@
 
 - `docs/guides/getting-started.md` の手順で、`make dev` でAPIを起動できる
 - `.env.local` の `RESEND_API_KEY` が Full access のキーである。一時的なWebhookの作成、取得、削除に使う
-- forma.hiromichi.dev のDNSを管理しているCloudflareのアカウントに入れる
+- hiromichi.dev のDNSを管理しているCloudflareのアカウントに入れる
 
 ## 手順
 
@@ -27,10 +27,12 @@ brew install cloudflared resend/cli/resend jq
 ```bash
 cloudflared tunnel login
 cloudflared tunnel create forma-dev
-cloudflared tunnel route dns forma-dev webhook-dev.forma.hiromichi.dev
+cloudflared tunnel route dns forma-dev forma-webhook-dev.hiromichi.dev
 ```
 
-`login` で開いたブラウザでは、forma.hiromichi.dev のゾーンを選ぶ。トンネルの認証情報は `~/.cloudflared/` に保存される。
+`login` で開いたブラウザでは、hiromichi.dev のゾーンを選ぶ。トンネルの認証情報は `~/.cloudflared/` に保存される。
+
+ホスト名は `hiromichi.dev` の1段下にする。Cloudflareの無料の証明書は `*.hiromichi.dev` しか対象にしないので、`*.forma.hiromichi.dev` のような2段下のホスト名ではHTTPSでつなげない。
 
 トンネル名とホスト名を変えた場合は、`.env.local` に `DEV_WEBHOOK_TUNNEL` と `DEV_WEBHOOK_HOST` を書く。
 
@@ -42,7 +44,7 @@ make dev-webhook
 
 次の順に起動する。
 
-1. トンネルを起動し、`https://webhook-dev.forma.hiromichi.dev` を `localhost:4318` につなぐ
+1. トンネルを起動し、`https://forma-webhook-dev.hiromichi.dev` を `localhost:4318` につなぐ
 2. `resend webhooks listen` を起動する。Resendに一時的なWebhookを登録し、届いた通知を署名のヘッダごと `localhost:8080/v1/webhooks/resend` へ転送する
 3. 一時的なWebhookの署名シークレットを取得し、`RESEND_WEBHOOK_SECRET` に入れてAPIを起動する。`.env.local` の値より環境変数が優先される
 
