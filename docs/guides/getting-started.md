@@ -56,6 +56,8 @@ make migrate
 make dev
 ```
 
+回答者からの返信やメールの配信状態を受けて確かめる場合は、`make dev` の代わりに `make dev-webhook` で起動します。準備は `docs/guides/resend-webhook-local.md` を参照してください。
+
 ### 7. 動作確認
 
 別ターミナルで以下を実行します。

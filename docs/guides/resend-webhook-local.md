@@ -1,0 +1,61 @@
+# ResendのWebhookをローカルで受ける
+
+## 概要
+
+回答者からの返信と、送信したメールの配信状態は、ResendのWebhookで届く。ローカルのAPIでこれを受けられるよう、`make dev-webhook` でトンネル、Resendの一時的なWebhook、APIをまとめて起動する。
+
+受信を試さない時は、これまでどおり `make dev` で起動する。その場合は通知が届かないので、送信したメッセージは `sent` のまま変わらない。
+
+## 前提条件
+
+- `docs/guides/getting-started.md` の手順で、`make dev` でAPIを起動できる
+- `.env.local` の `RESEND_API_KEY` が Full access のキーである。一時的なWebhookの作成、取得、削除に使う
+- forma.hiromichi.dev のDNSを管理しているCloudflareのアカウントに入れる
+
+## 手順
+
+### 1. ツールを入れる
+
+```bash
+brew install cloudflared resend/cli/resend jq
+```
+
+### 2. トンネルを作る
+
+最初に一度だけ行う。
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create forma-dev
+cloudflared tunnel route dns forma-dev webhook-dev.forma.hiromichi.dev
+```
+
+`login` で開いたブラウザでは、forma.hiromichi.dev のゾーンを選ぶ。トンネルの認証情報は `~/.cloudflared/` に保存される。
+
+トンネル名とホスト名を変えた場合は、`.env.local` に `DEV_WEBHOOK_TUNNEL` と `DEV_WEBHOOK_HOST` を書く。
+
+### 3. 起動する
+
+```bash
+make dev-webhook
+```
+
+次の順に起動する。
+
+1. トンネルを起動し、`https://webhook-dev.forma.hiromichi.dev` を `localhost:4318` につなぐ
+2. `resend webhooks listen` を起動する。Resendに一時的なWebhookを登録し、届いた通知を署名のヘッダごと `localhost:8080/v1/webhooks/resend` へ転送する
+3. 一時的なWebhookの署名シークレットを取得し、`RESEND_WEBHOOK_SECRET` に入れてAPIを起動する。`.env.local` の値より環境変数が優先される
+
+Ctrl+Cで、APIとトンネルを止め、一時的なWebhookを削除する。
+
+## トラブルシューティング
+
+- 止めている間に届いた返信は、後から取り込まれない。一時的なWebhookは起動のたびに作り直すため、それより前の通知は届かない
+- 強制終了などで一時的なWebhookが残った場合は、次の起動時に同じ送信先のWebhookを削除してから登録し直す
+- `一時的な Webhook が登録されませんでした` と出る場合は、`RESEND_API_KEY` の権限を確かめる
+- 本番のWebhookとは別物である。本番用は `docs/guides/deploy.md` の手順で作る
+
+## 参考
+
+- Resend CLI: <https://resend.com/docs/cli>
+- Cloudflare Tunnel: <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/>

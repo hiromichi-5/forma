@@ -5,6 +5,7 @@ secrets/*
 .DS_Store
 internal-docs
 .gocache
+/bin
 old-ai-context/*
 !.claude/*
 backend/linters-report.json
